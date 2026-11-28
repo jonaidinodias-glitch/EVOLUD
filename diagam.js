@@ -770,20 +770,20 @@ function vteDe(ug) { try { if (typeof vteOf === 'function') return vteOf(ug); } 
 var cache = { t: 0, d: null };
 /* calculs lourds (score de risque + limite de démarrage de chaque logement) : faits par petits paquets,
    sans bloquer l'écran, puis gardés 5 min */
-var lourd = { t: 0, pen: [], r7: [], enCours: false };
+var lourd = { t: 0, pen: [], r7: [], nR: 0, enCours: false };
 function calculLourd(fini) {
   if (lourd.enCours) return; lourd.enCours = true;
   var td = jour(), vu = {}, U = [];
   taches().forEach(function (t) { if (ouverte(t) && !vu[t.ug]) { vu[t.ug] = 1; U.push(t.ug); } });
-  var pen = [], r7 = [], i = 0;
+  var pen = [], r7 = [], nR = 0, i = 0;
   (function paquet() {
     var fin = Math.min(U.length, i + 25);
     for (; i < fin; i++) { var ug = U[i];
-      try { if (typeof window.EVO_RISQUE === 'function') { var r = window.EVO_RISQUE(ug); if (r && r.R && r.R.some(function (x) { return /pénalit/i.test(x); })) pen.push({ ug: ug, s: r.s || 0 }); } } catch (e) { }
+      try { if (typeof window.EVO_RISQUE === 'function') { var r = window.EVO_RISQUE(ug); if (r) nR++; if (r && r.R && r.R.some(function (x) { return /pénalit/i.test(x); })) pen.push({ ug: ug, s: r.s || 0 }); } } catch (e) { }
       try { if (typeof window.finOf === 'function') { var f = window.finOf(ug) || {}, l = String(f.limDem || '').slice(0, 10); if (l && l >= td && l <= plus(td, 7)) r7.push({ ug: ug, l: l }); } } catch (e) { } }
     if (i < U.length) return setTimeout(paquet, 0);
     pen.sort(function (a, b) { return b.s - a.s; }); r7.sort(function (a, b) { return a.l.localeCompare(b.l); });
-    lourd = { t: Date.now(), pen: pen, r7: r7, enCours: false }; cache.t = 0;
+    lourd = { t: Date.now(), pen: pen, r7: r7, nR: nR, enCours: false }; cache.t = 0;
     try { fini && fini(); } catch (e) { }
   })();
 }
@@ -795,12 +795,12 @@ function donnees() {
   var dg = [];
   T.filter(function (t) { return t.statut === 'bloquee' && /diag/i.test(t.motif || ''); }).forEach(function (t) {
     var v = vteDe(t.ug), r = v && v.diag && v.diag.recu; if (r && dg.indexOf(t.ug) < 0) dg.push(t.ug); });
-  if (dg.length) dec.push({ p: 3, ug: dg[0], txt: dg.length + ' logement(s) avec diag reçu mais tâche encore bloquée « attente diag » : à débloquer – UG ' + dg.slice(0, 5).join(', ') + (dg.length > 5 ? '…' : '') });
+  if (dg.length) dec.push({ p: 3, ug: dg[0], ugs: dg, court: (dg.length > 1 ? dg.length + ' logements ont reçu leur diag mais leur tâche reste bloquée en attente de diag' : '1 logement a reçu son diag mais sa tâche reste bloquée en attente de diag') + ' : à débloquer.' });
   var pen = lourd.pen.filter(function (x) { return T.some(function (t) { return t.ug === x.ug && ouverte(t); }); });
   pen.sort(function (a, b) { return b.s - a.s; });
-  if (pen.length) dec.push({ p: 2, ug: pen[0].ug, txt: pen.length + ' logement(s) en pénalités de démarrage – le plus urgent : UG ' + pen[0].ug });
+  if (pen.length) dec.push({ p: 2, ug: pen[0].ug, ugs: pen.map(function (x) { return x.ug; }), court: (pen.length > 1 ? pen.length + ' logements sont' : '1 logement est') + ' en pénalités de démarrage, du plus urgent au moins urgent.' });
   var vieux = T.filter(function (t) { return t.statut === 'bloquee' && (t.updatedAt || now) < now - 30 * 864e5; });
-  if (vieux.length) dec.push({ p: 1, ug: vieux[0].ug, txt: vieux.length + ' tâche(s) bloquée(s) depuis plus de 30 jours : à relancer ou annuler – ex. UG ' + vieux[0].ug });
+  if (vieux.length) { var vu3 = []; vieux.forEach(function (t) { if (vu3.indexOf(t.ug) < 0) vu3.push(t.ug); }); dec.push({ p: 1, ug: vieux[0].ug, ugs: vu3, court: (vieux.length > 1 ? vieux.length + ' tâches sont bloquées' : '1 tâche est bloquée') + ' depuis plus de 30 jours : relancer ou annuler.' }); }
   dec.sort(function (a, b) { return b.p - a.p; }); d.dec = dec.slice(0, 3); d.nDec = dec.length; d.pen = pen.length;
   // 2) relances diag complémentaire
   d.rel = V.filter(function (v) { var g = v.diag || {}; return String(g.compl || '').trim() && !g.recu; })
@@ -830,22 +830,47 @@ function texteRelance(L) {
     '\n\nCes diagnostics conditionnent le démarrage des travaux. Merci par avance.\n\nCordialement,\n' + ((typeof ME !== 'undefined' && ME && ME.nom) || '');
 }
 function textePoint(d) {
-  return 'Point hebdomadaire du ' + fr(jour()) + '\n\n' +
+  return 'Point de la semaine au ' + fr(jour()) + '\n\n' +
     '- Tâches soldées sur 7 jours : ' + d.s.t + '\n- VTE réalisées sur 7 jours : ' + d.s.v + '\n- Tâches restantes : ' + d.s.o +
     '\n- Logements en pénalités de démarrage : ' + d.pen + '\n- Diags complémentaires en attente : ' + d.rel.length +
     '\n- Démarrages à engager dans les 7 jours : ' + d.r7.length + (d.r7.length ? ' (' + d.r7.slice(0, 8).map(function (r) { return r.ug; }).join(', ') + ')' : '') + '\n';
 }
+var CSS = '#cosHome{border-left:0;padding:14px 16px}' +
+  '#cosHome .cos-t{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 10px}' +
+  '#cosHome .cos-t h3{margin:0;font-size:17px;color:#1F3864;letter-spacing:-.01em}' +
+  '#cosHome .cos-t span{font-size:13px;color:#5b6675}' +
+  '#cosHome .cos-sec{border-top:1px solid #e3e7ee;padding:10px 0}' +
+  '#cosHome .cos-sec:first-of-type{border-top:0;padding-top:0}' +
+  '#cosHome .cos-h{font-size:13px;font-weight:700;color:#1F3864;margin:0 0 6px}' +
+  '#cosHome .cos-d{border-left:3px solid #E8792B;padding:2px 0 2px 10px;margin:0 0 10px;font-size:14px;line-height:1.4;color:#1d2530}' +
+  '#cosHome .cos-d:last-child{margin-bottom:0}' +
+  '#cosHome .cos-d.calme{border-left-color:#9aa5b4}' +
+  '#cosHome .cos-ug{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}' +
+  '#cosHome .cos-ug a{font-size:13px;font-variant-numeric:tabular-nums;color:#1F3864;text-decoration:none;border:1px solid #c9d3e3;border-radius:6px;padding:3px 8px;background:#f5f8fc}' +
+  '#cosHome .cos-ug a:focus-visible,#cosHome button:focus-visible{outline:2px solid #2F5597;outline-offset:2px}' +
+  '#cosHome .cos-l{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px;line-height:1.4;color:#1d2530;margin:4px 0}' +
+  '#cosHome .cos-l b{font-variant-numeric:tabular-nums}' +
+  '#cosHome .cos-m{color:#5b6675}' + '#cosHome .cos-l button{white-space:nowrap;flex:none}' +
+  '#cosHome .cos-f{border-top:1px solid #e3e7ee;padding-top:10px}';
+function styles() { if (document.getElementById('cosCss')) return; var st = document.createElement('style'); st.id = 'cosCss'; st.textContent = CSS; document.head.appendChild(st); }
+function jourFr() { try { return new Date(jour() + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); } catch (e) { return fr(jour()); } }
+function puces(L) { return '<div class="cos-ug">' + L.slice(0, 6).map(function (ug) { return '<a href="#/logement/' + encodeURIComponent(ug) + '">' + H(ug) + '</a>'; }).join('') + (L.length > 6 ? '<span class="cos-m" style="font-size:13px;align-self:center">et ' + (L.length - 6) + ' autre(s)</span>' : '') + '</div>'; }
+function pl(n, un, plus) { return '<b>' + n + '</b> ' + (n > 1 ? plus : un); }
 function carte() {
-  var d = donnees(), lien = function (ug) { return '#/logement/' + encodeURIComponent(ug); };
-  var li = function (x) { return '<li style="margin:3px 0"><a href="' + lien(x.ug) + '" style="color:inherit">' + H(x.txt) + '</a></li>'; };
-  return '<div class="card" id="cosHome" style="border-left:5px solid #1F3864">' +
-    '<h3 style="margin:0 0 6px">🧑‍💼 Chief of staff <span class="small mut" style="font-weight:400">· ' + fr(jour()) + '</span></h3>' +
-    '<div class="small"><b>✅ Décisions du jour</b>' + (d.dec.length ? '<ol style="margin:4px 0 8px 18px;padding:0">' + d.dec.map(li).join('') + '</ol>' : '<div class="mut" style="margin:4px 0 8px">Rien à trancher aujourd\'hui.</div>') + '</div>' +
-    '<div class="small"><b>📨 Relances</b> : ' + d.rel.length + ' diag(s) complémentaire(s) demandé(s) et pas encore reçu(s)' +
-      (d.rel.length ? ' <button class="btn sm sec" id="cosRel" style="margin-left:4px">📋 Copier la relance</button>' : '') + '</div>' +
-    '<div class="small" style="margin-top:6px"><b>🔄 Depuis 24 h</b> : ' + d.h.t + ' tâche(s) soldée(s) · ' + d.h.v + ' VTE · ' + d.h.p + ' photo(s)</div>' +
-    '<div class="small" style="margin-top:6px"><b>⚠️ 7 prochains jours</b> : ' + (!d.pret ? '<span class="mut">calcul en cours…</span>' : d.r7.length ? d.r7.length + ' logement(s) arrivent à leur limite de démarrage – ' + d.r7.slice(0, 5).map(function (r) { return '<a href="' + lien(r.ug) + '">' + H(r.ug) + '</a> (' + fr(r.l) + ')'; }).join(', ') : 'aucune limite de démarrage') + '</div>' +
-    '<div style="margin-top:8px"><button class="btn sm sec" id="cosPt">📋 Copier le point hebdo</button></div></div>';
+  var d = donnees();
+  var dec = d.dec.length ? d.dec.map(function (x) { return '<div class="cos-d">' + H(x.court) + puces(x.ugs) + '</div>'; }).join('') : '<div class="cos-d calme">Rien à trancher aujourd\'hui.</div>';
+  var r7 = !d.pret ? '<span class="cos-m">Limites de démarrage : calcul en cours</span>' :
+    d.r7.length ? '<span>' + pl(d.r7.length, 'logement arrive', 'logements arrivent') + ' à sa limite de démarrage dans les 7 jours</span>' : '<span class="cos-m">Aucune limite de démarrage dans les 7 jours</span>';
+  return '<div class="card" id="cosHome">' +
+    '<div class="cos-t"><h3>Chief of staff</h3><span>' + H(jourFr()) + '</span></div>' +
+    '<div class="cos-sec"><div class="cos-h">À trancher</div>' + dec + '</div>' +
+    '<div class="cos-sec"><div class="cos-h">À suivre</div>' +
+      '<div class="cos-l"><span>' + (d.rel.length ? pl(d.rel.length, 'diag complémentaire', 'diags complémentaires') + ' demandé' + (d.rel.length > 1 ? 's' : '') + ', pas encore reçu' + (d.rel.length > 1 ? 's' : '') : '<span class="cos-m">Aucun diag complémentaire en attente</span>') + '</span>' +
+        (d.rel.length ? '<button class="btn sm" id="cosRel">Copier la relance</button>' : '') + '</div>' +
+      '<div class="cos-l">' + r7 + '</div>' + (d.pret && d.r7.length ? puces(d.r7.map(function (r) { return r.ug; })) : '') + '</div>' +
+    '<div class="cos-sec"><div class="cos-h">Depuis hier</div>' +
+      '<div class="cos-l"><span>' + pl(d.h.t, 'tâche soldée', 'tâches soldées') + ', ' + pl(d.h.v, 'VTE', 'VTE') + ', ' + pl(d.h.p, 'photo', 'photos') + '</span></div></div>' +
+    '<div class="cos-f" style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn sm" href="#/cockpit">Ouvrir le cockpit</a><button class="btn sm sec" id="cosPt">Copier le point de la semaine</button></div></div>';
 }
 function poser() {
   try {
@@ -853,10 +878,10 @@ function poser() {
     if (typeof ME === 'undefined' || !ME || ME.role === 'ouvrier') return;
     var app = document.getElementById('app'); if (!app) return;
     var ref = document.getElementById('pilHome') || document.getElementById('cpHome');
-    var h = carte(); if (ref) ref.insertAdjacentHTML('afterend', h); else app.insertAdjacentHTML('afterbegin', h);
+    styles(); var h = carte(); if (ref) ref.insertAdjacentHTML('afterend', h); else app.insertAdjacentHTML('afterbegin', h);
     var d = donnees(), b1 = document.getElementById('cosRel'), b2 = document.getElementById('cosPt');
-    if (b1) b1.onclick = function () { copier(texteRelance(d.rel), '📋 Relance copiée (' + d.rel.length + ' logements) : colle-la dans ton mail'); };
-    if (b2) b2.onclick = function () { copier(textePoint(d), '📋 Point hebdo copié'); };
+    if (b1) b1.onclick = function () { copier(texteRelance(d.rel), 'Relance copiée : ' + d.rel.length + ' logement' + (d.rel.length > 1 ? 's' : '') + ', à coller dans ton mail'); };
+    if (b2) b2.onclick = function () { copier(textePoint(d), 'Point de la semaine copié'); };
     if (Date.now() - lourd.t > 300000) calculLourd(function () { var c = document.getElementById('cosHome'); if (c) { c.remove(); poser(); } });
   } catch (e) { console.warn('chief of staff', e); }
 }
@@ -865,5 +890,73 @@ function brancher() {
     var w = function () { var o = h0.apply(this, arguments); [60, 500].forEach(function (ms) { setTimeout(poser, ms); }); return o; }; w.__cos = 1; routes.home = w; return true; } catch (e) { return false; }
 }
 (window.EVX_READY || Promise.resolve()).then(function () { var n = 0; (function t() { if (brancher()) { setTimeout(poser, 600); return; } if (++n < 120) setTimeout(t, 500); })(); });
-window.EvoludCos = { donnees: donnees, texteRelance: texteRelance, textePoint: textePoint };
+
+/* ---------- 📊 Cockpit (écran #/cockpit, style verre) · fait par Saïd OUFQIR ---------- */
+var CSS_TDB = '.tdb{margin:-4px -4px 90px;padding:18px 14px 22px;border-radius:22px;color:#fff;background:radial-gradient(420px 320px at 90% 0%,rgba(110,180,255,.5),transparent 70%),radial-gradient(380px 300px at 0% 80%,rgba(232,121,43,.35),transparent 70%),linear-gradient(165deg,#13243f 0%,#1F3864 42%,#2F5597 100%)}' +
+  '.tdb-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:0 4px 4px}.tdb-h h2{margin:0;font-size:22px;letter-spacing:-.02em;color:#fff}.tdb-h span{font-size:13px;color:rgba(255,255,255,.72)}' +
+  '.tdb-g{background:rgba(255,255,255,.10);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid rgba(255,255,255,.22);border-radius:18px;padding:14px 16px;margin-top:12px}' +
+  '.tdb-l{font-size:13px;color:rgba(255,255,255,.75)}.tdb-fin{display:flex;justify-content:space-between;gap:10px}.tdb-fin .v{font-size:24px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.tdb-fin .v.r{color:#ffb37a}.tdb-fin .v.ok{color:#9be7a6}' +
+  '.tdb-bar{height:8px;border-radius:6px;background:rgba(255,255,255,.18);margin:12px 0 6px;overflow:hidden}.tdb-bar i{display:block;height:100%;background:linear-gradient(90deg,#8fd0ff,#fff)}' +
+  '.tdb-k{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.tdb-k a{display:block;text-decoration:none;color:#fff;margin:0}.tdb-k .n{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}' +
+  '.tdb h3{font-size:14px;margin:0 0 6px;color:#fff}.tdb-r{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid rgba(255,255,255,.15);font-size:14px}.tdb-r:first-of-type{border-top:0}.tdb-r b{font-variant-numeric:tabular-nums;white-space:nowrap}' +
+  '.tdb-al{border-left:3px solid #ffb37a}.tdb a:focus-visible{outline:2px solid #fff;outline-offset:2px}';
+var eur = function (v) { v = +v || 0; return v >= 10000 ? Math.round(v / 1000).toLocaleString('fr-FR') + ' k€' : Math.round(v).toLocaleString('fr-FR') + ' €'; };
+var nb = function (v) { return (+v || 0).toLocaleString('fr-FR'); };
+/* calcul lourd du tableau de bord, par paquets de 25 logements (même règle que FIN.agg de fin.js) */
+var tdbL = { t: 0, lim: '', pen: 0, nPen: 0, att: 0, nAtt: 0, enCours: false };
+function calculTdb(fini) {
+  if (tdbL.enCours) return; tdbL.enCours = true;
+  var L = []; try { L = (typeof SEED !== 'undefined' && SEED.logements) ? SEED.logements.map(function (x) { return x.ug; }) : []; } catch (e) { }
+  var ouv = {}; taches().forEach(function (t) { if (ouverte(t)) ouv[t.ug] = 1; });
+  var o = { lim: '', pen: 0, nPen: 0, att: 0, nAtt: 0 }, i = 0;
+  (function paquet() {
+    var n = Math.min(L.length, i + 25);
+    for (; i < n; i++) { var ug = L[i];
+      try { if (window.chOk && !window.chOk(ug)) continue; var r = window.finOf ? window.finOf(ug) || {} : {};
+        if (r.cat !== 'hors') { o.pen += r.pen || 0; o.att += r.att || 0; if (r.pen) o.nPen++; if (r.att) o.nAtt++; }
+        if (ouv[ug]) { var l = String(r.limVTS || '').slice(0, 10); if (l > o.lim) o.lim = l; } } catch (e) { } }
+    if (i < L.length) return setTimeout(paquet, 0);
+    o.t = Date.now(); o.enCours = false; tdbL = o; try { fini && fini(); } catch (e) { }
+  })();
+}
+function chiffres() {
+  var td = jour(), T = taches(), V = vtes(), now = Date.now(), J7 = now - 7 * 864e5, z = {};
+  var doneTs = function (t) { return t.doneSrc === 'xl' ? (t.doneAt || 0) : (t.doneAt || t.gammaAt || t.updatedAt || 0); };
+  var fin4 = T.filter(function (t) { return !ouverte(t) && doneTs(t) >= now - 28 * 864e5; }).length;
+  z.rythme = fin4 / 4; z.rest = T.filter(ouverte).length;
+  z.proj = z.rythme ? plus(td, Math.ceil(z.rest / z.rythme * 7)) : '';
+  var lim = tdbL.lim;
+  z.lim = lim; z.besoin = lim && lim > td ? z.rest / Math.max(1, (new Date(lim) - new Date(td)) / (7 * 864e5)) : 0;
+  z.vte = V.filter(function (v) { return v.date && v.date <= td; }).length;
+  z.diag = V.filter(function (v) { var g = v.diag || {}; return String(g.compl || '').trim() && !g.recu; }).length;
+  z.s7 = T.filter(function (t) { return !ouverte(t) && doneTs(t) >= J7; }).length;
+  z.v7 = V.filter(function (v) { return v.date && v.date >= plus(td, -7) && v.date <= td; }).length;
+  z.p7 = (function () { try { return Object.values(DB.photos || {}).filter(function (p) { return p && !p.deleted && (p.ts || 0) >= J7; }).length; } catch (e) { return 0; } })();
+  z.pret = tdbL.t > 0; z.pen = tdbL.pen; z.nPen = tdbL.nPen; z.att = tdbL.att; z.nAtt = tdbL.nAtt;
+  return z;
+}
+function ecranTdb() {
+  if (typeof ME === 'undefined' || !ME || ME.role === 'ouvrier') { try { go('#/home'); } catch (e) { } return; }
+  try { title('Cockpit'); } catch (e) { }
+  if (!document.getElementById('tdbCss')) { var st = document.createElement('style'); st.id = 'tdbCss'; st.textContent = CSS_TDB; document.head.appendChild(st); }
+  var z = chiffres(), retard = z.proj && z.lim && z.proj > z.lim, pc = z.besoin ? Math.max(3, Math.min(100, Math.round(z.rythme / z.besoin * 100))) : 100;
+  var k = function (href, l, n) { return '<a class="tdb-g" href="' + href + '"><div class="tdb-l">' + l + '</div><div class="n">' + n + '</div></a>'; };
+  var r = function (l, v) { return '<div class="tdb-r"><span>' + l + '</span><b>' + v + '</b></div>'; };
+  document.getElementById('app').innerHTML = '<div class="tdb">' +
+    '<div class="tdb-h"><h2>Cockpit</h2><span>' + H(jourFr()) + '</span></div>' +
+    '<div class="tdb-g"><div class="tdb-fin"><div><div class="tdb-l">Fin probable au rythme actuel</div><div class="v ' + (retard ? 'r' : 'ok') + '">' + (z.proj ? fr(z.proj) : '–') + '</div></div>' +
+      '<div style="text-align:right"><div class="tdb-l">Dernière limite VTS</div><div class="v">' + (z.lim ? fr(z.lim) : (z.pret ? '–' : '…')) + '</div></div></div>' +
+      '<div class="tdb-bar" role="img" aria-label="Rythme actuel : ' + pc + ' % du rythme nécessaire"><i style="width:' + pc + '%"></i></div>' +
+      '<div class="tdb-l">' + (z.besoin ? 'Il faut ' + Math.round(z.besoin) + ' tâches soldées par semaine, le rythme actuel est de ' + Math.round(z.rythme) + '.' : 'Rythme actuel : ' + Math.round(z.rythme) + ' tâches soldées par semaine.') + '</div></div>' +
+    '<div class="tdb-k">' + k('#/taches', 'Tâches restantes', nb(z.rest)) + k('#/logements', 'VTE faites', nb(z.vte)) + k('#/home', 'Diags compl. en attente', nb(z.diag)) + k('#/previsions', 'Logements à risque', lourd.t ? nb(lourd.nR) : '…') + '</div>' +
+    '<div class="tdb-g tdb-al"><h3>Pénalités</h3>' + (z.pret ? r('Pénalités calculées', eur(z.pen)) + r('Logements concernés', nb(z.nPen)) + r('Retards dus au client, à faire neutraliser', eur(z.att)) + r('Logements en attente client', nb(z.nAtt)) : '<div class="tdb-l">Calcul en cours…</div>') + '</div>' +
+    '<div class="tdb-g"><h3>7 derniers jours</h3>' + r('Tâches soldées', nb(z.s7)) + r('VTE réalisées', nb(z.v7)) + r('Photos prises', nb(z.p7)) + '</div>' +
+    '</div>';
+  var ici = function () { if (/^#\/(tdb|cockpit)/.test(location.hash)) ecranTdb(); };
+  if (Date.now() - lourd.t > 300000) calculLourd(ici);
+  if (Date.now() - tdbL.t > 300000) calculTdb(ici);
+}
+function brancherTdb() { try { if (typeof routes === 'undefined') return false; if (!routes.cockpit) routes.cockpit = ecranTdb; if (!routes.tdb) routes.tdb = ecranTdb; return true; } catch (e) { return false; } }
+(window.EVX_READY || Promise.resolve()).then(function () { var n = 0; (function t() { if (brancherTdb()) { try { if (/^#\/(tdb|cockpit)/.test(location.hash) && typeof render === 'function') render(); } catch (e) { } return; } if (++n < 120) setTimeout(t, 500); })(); });
+window.EvoludCos = { donnees: donnees, texteRelance: texteRelance, textePoint: textePoint, chiffres: chiffres };
 })();
