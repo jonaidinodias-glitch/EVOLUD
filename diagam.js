@@ -746,3 +746,124 @@ window.addEventListener('hashchange', function () { setTimeout(cloturer, 1500); 
 window.EvoludReel = { cloturer: cloturer };
 })();
 
+
+/* Évolud – 🧑‍💼 Chief of staff (v1.0) · conçu et développé par Saïd OUFQIR
+ * Carte de l'accueil (conducteur / chef / direction) : 3 décisions du jour, relances prêtes à copier,
+ * ce qui a bougé en 24 h, risques des 7 prochains jours, point hebdo prêt à copier.
+ * Lecture seule : ne modifie aucune donnée. Insérée uniquement au rendu de l'accueil (pas d'observateur permanent).
+ */
+(function () {
+'use strict';
+if (window.__evCos) return; window.__evCos = 1;
+var H = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+var iso = function (d) { return d.toISOString().slice(0, 10); };
+var jour = function () { try { if (typeof today === 'function') return today(); } catch (e) { } return iso(new Date()); };
+var plus = function (j, n) { var d = new Date(j + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); };
+var fr = function (j) { return j ? String(j).slice(0, 10).split('-').reverse().join('/') : ''; };
+var adr = function (ug) { try { return (log(ug) || {}).a || ''; } catch (e) { return ''; } };
+var annule = function (ug) { try { var X = window.EVO_XLD || {}; return (X.A || []).indexOf(String(ug)) >= 0 || /^annul/i.test(((X.D || {})[ug] || [])[0] || ''); } catch (e) { return false; } };
+var dansCh = function (ug) { try { return typeof inCh === 'function' ? inCh(ug) : true; } catch (e) { return true; } };
+var ouverte = function (t) { return t && !t.deleted && ['terminee', 'gamma'].indexOf(t.statut) < 0; };
+function taches() { try { return Object.values((typeof DB !== 'undefined' && DB.taches) || {}).filter(function (t) { return t && !t.deleted && t.ug && dansCh(t.ug) && !annule(t.ug); }); } catch (e) { return []; } }
+function vtes() { try { return Object.values((typeof DB !== 'undefined' && DB.vtes) || {}).filter(function (v) { return v && !v.deleted && v.ug && dansCh(v.ug) && !annule(v.ug); }); } catch (e) { return []; } }
+function vteDe(ug) { try { if (typeof vteOf === 'function') return vteOf(ug); } catch (e) { } return null; }
+var cache = { t: 0, d: null };
+/* calculs lourds (score de risque + limite de démarrage de chaque logement) : faits par petits paquets,
+   sans bloquer l'écran, puis gardés 5 min */
+var lourd = { t: 0, pen: [], r7: [], enCours: false };
+function calculLourd(fini) {
+  if (lourd.enCours) return; lourd.enCours = true;
+  var td = jour(), vu = {}, U = [];
+  taches().forEach(function (t) { if (ouverte(t) && !vu[t.ug]) { vu[t.ug] = 1; U.push(t.ug); } });
+  var pen = [], r7 = [], i = 0;
+  (function paquet() {
+    var fin = Math.min(U.length, i + 25);
+    for (; i < fin; i++) { var ug = U[i];
+      try { if (typeof window.EVO_RISQUE === 'function') { var r = window.EVO_RISQUE(ug); if (r && r.R && r.R.some(function (x) { return /pénalit/i.test(x); })) pen.push({ ug: ug, s: r.s || 0 }); } } catch (e) { }
+      try { if (typeof window.finOf === 'function') { var f = window.finOf(ug) || {}, l = String(f.limDem || '').slice(0, 10); if (l && l >= td && l <= plus(td, 7)) r7.push({ ug: ug, l: l }); } } catch (e) { } }
+    if (i < U.length) return setTimeout(paquet, 0);
+    pen.sort(function (a, b) { return b.s - a.s; }); r7.sort(function (a, b) { return a.l.localeCompare(b.l); });
+    lourd = { t: Date.now(), pen: pen, r7: r7, enCours: false }; cache.t = 0;
+    try { fini && fini(); } catch (e) { }
+  })();
+}
+function donnees() {
+  if (cache.d && Date.now() - cache.t < 5000) return cache.d;
+  var td = jour(), T = taches(), V = vtes(), now = Date.now(), J1 = now - 864e5, J7 = now - 7 * 864e5, d = {};
+  // 1) décisions
+  var dec = [];
+  var dg = [];
+  T.filter(function (t) { return t.statut === 'bloquee' && /diag/i.test(t.motif || ''); }).forEach(function (t) {
+    var v = vteDe(t.ug), r = v && v.diag && v.diag.recu; if (r && dg.indexOf(t.ug) < 0) dg.push(t.ug); });
+  if (dg.length) dec.push({ p: 3, ug: dg[0], txt: dg.length + ' logement(s) avec diag reçu mais tâche encore bloquée « attente diag » : à débloquer – UG ' + dg.slice(0, 5).join(', ') + (dg.length > 5 ? '…' : '') });
+  var pen = lourd.pen.filter(function (x) { return T.some(function (t) { return t.ug === x.ug && ouverte(t); }); });
+  pen.sort(function (a, b) { return b.s - a.s; });
+  if (pen.length) dec.push({ p: 2, ug: pen[0].ug, txt: pen.length + ' logement(s) en pénalités de démarrage – le plus urgent : UG ' + pen[0].ug });
+  var vieux = T.filter(function (t) { return t.statut === 'bloquee' && (t.updatedAt || now) < now - 30 * 864e5; });
+  if (vieux.length) dec.push({ p: 1, ug: vieux[0].ug, txt: vieux.length + ' tâche(s) bloquée(s) depuis plus de 30 jours : à relancer ou annuler – ex. UG ' + vieux[0].ug });
+  dec.sort(function (a, b) { return b.p - a.p; }); d.dec = dec.slice(0, 3); d.nDec = dec.length; d.pen = pen.length;
+  // 2) relances diag complémentaire
+  d.rel = V.filter(function (v) { var g = v.diag || {}; return String(g.compl || '').trim() && !g.recu; })
+    .sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); })
+    .map(function (v) { return { ug: v.ug, a: adr(v.ug), o: String(v.diag.compl).replace(/\s+/g, ' ').trim(), dt: v.date || '' }; });
+  // 3) depuis 24 h
+  var fin = function (t) { return t.gammaAt || t.doneAt || 0; };
+  d.h = { t: T.filter(function (t) { return !ouverte(t) && fin(t) >= J1; }).length,
+          v: V.filter(function (v) { return v.date === td || v.date === plus(td, -1); }).length,
+          p: (function () { try { return Object.values(DB.photos || {}).filter(function (p) { return p && !p.deleted && (p.ts || 0) >= J1; }).length; } catch (e) { return 0; } })() };
+  // 4) risques 7 jours : limite de démarrage qui tombe dans la semaine
+  d.r7 = lourd.r7.slice(); d.pret = lourd.t > 0;
+  d.r7.sort(function (a, b) { return a.l.localeCompare(b.l); });
+  // 5) semaine
+  d.s = { t: T.filter(function (t) { return !ouverte(t) && fin(t) >= J7; }).length, v: V.filter(function (v) { return v.date && v.date >= plus(td, -7) && v.date <= td; }).length, o: T.filter(ouverte).length };
+  cache = { t: Date.now(), d: d }; return d;
+}
+function copier(txt, ok) {
+  var fin = function () { try { if (typeof toast === 'function') toast(ok || '📋 Copié'); } catch (e) { } };
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt).then(fin, function () { secours(); }); return; } } catch (e) { }
+  secours();
+  function secours() { try { var a = document.createElement('textarea'); a.value = txt; a.setAttribute('readonly', ''); a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); fin(); } catch (e) { } }
+}
+function texteRelance(L) {
+  return 'Bonjour,\n\nPourriez-vous nous transmettre les diagnostics amiante complémentaires pour les logements suivants :\n\n' +
+    L.map(function (r) { return '- UG ' + r.ug + (r.a ? ' – ' + r.a : '') + ' : ' + r.o + (r.dt ? ' (VTE du ' + fr(r.dt) + ')' : ''); }).join('\n') +
+    '\n\nCes diagnostics conditionnent le démarrage des travaux. Merci par avance.\n\nCordialement,\n' + ((typeof ME !== 'undefined' && ME && ME.nom) || '');
+}
+function textePoint(d) {
+  return 'Point hebdomadaire du ' + fr(jour()) + '\n\n' +
+    '- Tâches soldées sur 7 jours : ' + d.s.t + '\n- VTE réalisées sur 7 jours : ' + d.s.v + '\n- Tâches restantes : ' + d.s.o +
+    '\n- Logements en pénalités de démarrage : ' + d.pen + '\n- Diags complémentaires en attente : ' + d.rel.length +
+    '\n- Démarrages à engager dans les 7 jours : ' + d.r7.length + (d.r7.length ? ' (' + d.r7.slice(0, 8).map(function (r) { return r.ug; }).join(', ') + ')' : '') + '\n';
+}
+function carte() {
+  var d = donnees(), lien = function (ug) { return '#/logement/' + encodeURIComponent(ug); };
+  var li = function (x) { return '<li style="margin:3px 0"><a href="' + lien(x.ug) + '" style="color:inherit">' + H(x.txt) + '</a></li>'; };
+  return '<div class="card" id="cosHome" style="border-left:5px solid #1F3864">' +
+    '<h3 style="margin:0 0 6px">🧑‍💼 Chief of staff <span class="small mut" style="font-weight:400">· ' + fr(jour()) + '</span></h3>' +
+    '<div class="small"><b>✅ Décisions du jour</b>' + (d.dec.length ? '<ol style="margin:4px 0 8px 18px;padding:0">' + d.dec.map(li).join('') + '</ol>' : '<div class="mut" style="margin:4px 0 8px">Rien à trancher aujourd\'hui.</div>') + '</div>' +
+    '<div class="small"><b>📨 Relances</b> : ' + d.rel.length + ' diag(s) complémentaire(s) demandé(s) et pas encore reçu(s)' +
+      (d.rel.length ? ' <button class="btn sm sec" id="cosRel" style="margin-left:4px">📋 Copier la relance</button>' : '') + '</div>' +
+    '<div class="small" style="margin-top:6px"><b>🔄 Depuis 24 h</b> : ' + d.h.t + ' tâche(s) soldée(s) · ' + d.h.v + ' VTE · ' + d.h.p + ' photo(s)</div>' +
+    '<div class="small" style="margin-top:6px"><b>⚠️ 7 prochains jours</b> : ' + (!d.pret ? '<span class="mut">calcul en cours…</span>' : d.r7.length ? d.r7.length + ' logement(s) arrivent à leur limite de démarrage – ' + d.r7.slice(0, 5).map(function (r) { return '<a href="' + lien(r.ug) + '">' + H(r.ug) + '</a> (' + fr(r.l) + ')'; }).join(', ') : 'aucune limite de démarrage') + '</div>' +
+    '<div style="margin-top:8px"><button class="btn sm sec" id="cosPt">📋 Copier le point hebdo</button></div></div>';
+}
+function poser() {
+  try {
+    if (!/^#\/(home)?$/.test(location.hash || '#/home') || document.getElementById('cosHome')) return;
+    if (typeof ME === 'undefined' || !ME || ME.role === 'ouvrier') return;
+    var app = document.getElementById('app'); if (!app) return;
+    var ref = document.getElementById('pilHome') || document.getElementById('cpHome');
+    var h = carte(); if (ref) ref.insertAdjacentHTML('afterend', h); else app.insertAdjacentHTML('afterbegin', h);
+    var d = donnees(), b1 = document.getElementById('cosRel'), b2 = document.getElementById('cosPt');
+    if (b1) b1.onclick = function () { copier(texteRelance(d.rel), '📋 Relance copiée (' + d.rel.length + ' logements) : colle-la dans ton mail'); };
+    if (b2) b2.onclick = function () { copier(textePoint(d), '📋 Point hebdo copié'); };
+    if (Date.now() - lourd.t > 300000) calculLourd(function () { var c = document.getElementById('cosHome'); if (c) { c.remove(); poser(); } });
+  } catch (e) { console.warn('chief of staff', e); }
+}
+function brancher() {
+  try { if (typeof routes === 'undefined' || !routes.home) return false; var h0 = routes.home; if (h0.__cos) return true;
+    var w = function () { var o = h0.apply(this, arguments); [60, 500].forEach(function (ms) { setTimeout(poser, ms); }); return o; }; w.__cos = 1; routes.home = w; return true; } catch (e) { return false; }
+}
+(window.EVX_READY || Promise.resolve()).then(function () { var n = 0; (function t() { if (brancher()) { setTimeout(poser, 600); return; } if (++n < 120) setTimeout(t, 500); })(); });
+window.EvoludCos = { donnees: donnees, texteRelance: texteRelance, textePoint: textePoint };
+})();
