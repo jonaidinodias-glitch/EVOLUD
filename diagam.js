@@ -1124,3 +1124,81 @@ setTimeout(cloturer, 9000); setInterval(cloturer, 120000);
 window.addEventListener('hashchange', function () { setTimeout(cloturer, 1800); });
 window.EvoludPhotosGamma = { preuves: preuves, aCloturer: aCloturer, cloturer: cloturer, lire: lire };
 })();
+
+/* Évolud – 📅 déclarer une période passée (v1.0) · fait par Saïd OUFQIR
+ * Dans la fiche logement, sous la carte « ⛔ Arrêt de chantier », un bouton permet d'enregistrer une période
+ * DÉJÀ TERMINÉE (du … au …, motif) pendant laquelle le chantier était bloqué côté client (locataire absent ou
+ * hospitalisé, refus d'accès, attente bailleur…). Elle est rangée avec les arrêts (log.arrets, avec deb ET fin) :
+ * gelsOf / gelDays la retirent donc du calcul des délais, comme un arrêt normal, sans bloquer les tâches.
+ * Réservé au conducteur, au chef et à la direction. Une période passée peut être supprimée en cas d'erreur.
+ */
+(function () {
+'use strict';
+if (window.__evPassee) return; window.__evPassee = 1;
+var MOTIFS = ['Locataire absent / injoignable', 'Locataire hospitalisé', 'Refus d\'accès du locataire', 'Attente décision bailleur', 'Attente diag complémentaire', 'Double plafond découvert', 'Autre aléa client'];
+var fr = function (s) { return s ? s.split('-').reverse().join('/') : ''; };
+var jours = function (a, b) { return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5); };
+var aujourdhui = function () { try { return today(); } catch (e) { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); } };
+var esc_ = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var peut = function () { try { return typeof ME !== 'undefined' && ME && typeof can === 'function' && can('conducteur', 'chef', 'direction'); } catch (e) { return false; } };
+var ugCourant = function () { var m = (location.hash || '').match(/^#\/logement\/(\w+)/); return m ? m[1] : null; };
+
+function carte(ug) {
+  var A = ((log(ug) || {}).arrets || []).filter(function (a) { return a.passee; });
+  return '<div id="pp-box" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line,#ddd)">' +
+    '<div class="row" style="align-items:center;gap:8px"><b class="grow">📅 Période passée (déjà terminée)</b>' +
+    (peut() ? '<button type="button" class="btn sm sec" id="pp-ouvrir">＋ Déclarer une période passée</button>' : '') + '</div>' +
+    '<div class="small mut" style="margin-top:4px">Pour retirer du délai des jours déjà écoulés où le chantier était bloqué côté client. Les tâches ne sont pas bloquées.</div>' +
+    '<div id="pp-form"></div>' +
+    (A.length ? '<table class="t small" style="margin-top:8px"><tr><th>Du</th><th>Au</th><th>Motif</th><th>Jours</th><th></th></tr>' + A.map(function (a) {
+      return '<tr><td>' + fr(a.deb) + '</td><td>' + fr(a.fin) + '</td><td>' + esc_(a.motif) + (a.note ? '<div class="mut">' + esc_(a.note) + '</div>' : '') + '</td><td>' + jours(a.deb, a.fin) + '</td><td>' +
+        (peut() ? '<button type="button" class="btn sm sec" data-ppdel="' + esc_(a.id) + '" title="Supprimer">🗑</button>' : '') + '</td></tr>';
+    }).join('') + '</table>' : '') + '</div>';
+}
+function formulaire(ug) {
+  var f = document.getElementById('pp-form'); if (!f) return;
+  var t = aujourdhui();
+  f.innerHTML = '<div style="border:1px solid var(--line,#ddd);border-radius:10px;padding:9px;margin-top:8px">' +
+    '<div class="row"><div class="grow"><label>Du</label><input type="date" id="pp-deb" max="' + t + '"></div><div class="grow"><label>Au</label><input type="date" id="pp-fin" max="' + t + '"></div></div>' +
+    '<label>Motif</label><select id="pp-mot">' + MOTIFS.map(function (m) { return '<option>' + esc_(m) + '</option>'; }).join('') + '</select>' +
+    '<label>Justificatif (obligatoire)</label><input id="pp-note" placeholder="Ex. mail du bailleur du 03/10, locataire hospitalisé (fille au tél.)">' +
+    '<div class="row" style="margin-top:8px"><button type="button" class="btn sm green" id="pp-ok">Enregistrer la période</button><button type="button" class="btn sm sec" id="pp-x">Annuler</button></div></div>';
+  document.getElementById('pp-x').onclick = function () { f.innerHTML = ''; };
+  document.getElementById('pp-ok').onclick = function () {
+    var a = document.getElementById('pp-deb').value, b = document.getElementById('pp-fin').value, m = document.getElementById('pp-mot').value, n = document.getElementById('pp-note').value.trim();
+    if (!a || !b) { alert('Indique la date de début et la date de fin.'); return; }
+    if (n.length < 5) { alert('Précise la preuve (mail, appel, constat…) : sans justificatif, la période ne tiendra pas face au client.'); return; }
+    if (b <= a) { alert('La date de fin doit être après la date de début.'); return; }
+    if (b > aujourdhui()) { alert('Cette période n\'est pas terminée : utilise plutôt le bouton « ARRÊT » (arrêt en cours).'); return; }
+    var L = (log(ug) || {}).arrets || [];
+    if (L.some(function (x) { return x.deb < b && (x.fin || aujourdhui()) > a; }) && !confirm('Cette période chevauche un arrêt déjà déclaré. Les jours communs ne seront comptés qu\'une fois. Continuer ?')) return;
+    if (!confirm('Retirer du délai la période du ' + fr(a) + ' au ' + fr(b) + ' (' + jours(a, b) + ' j) – « ' + m + ' » ?')) return;
+    setLog(ug, { arrets: L.concat({ id: 'pp' + Date.now().toString(36), deb: a, fin: b, motif: m, note: n, passee: true, par: ME.id, ts: Date.now() }) });
+    try { toast('📅 Période du ' + fr(a) + ' au ' + fr(b) + ' retirée du délai'); } catch (e) { }
+    try { render(); } catch (e) { }
+  };
+}
+function brancher() {
+  var ug = ugCourant(); if (!ug || typeof log !== 'function') return;
+  var h = [].slice.call(document.querySelectorAll('#app h3')).filter(function (x) { return /Arrêt de chantier/.test(x.textContent); })[0];
+  if (!h) return;
+  var c = h.closest('.card'); if (!c || c.querySelector('#pp-box')) return;
+  c.insertAdjacentHTML('beforeend', carte(ug));
+  var o = document.getElementById('pp-ouvrir'); if (o) o.onclick = function () { formulaire(ug); };
+  [].slice.call(c.querySelectorAll('[data-ppdel]')).forEach(function (b) {
+    b.onclick = function () {
+      if (!confirm('Supprimer cette période passée ? Les jours seront de nouveau comptés dans le délai.')) return;
+      var id = b.getAttribute('data-ppdel');
+      setLog(ug, { arrets: ((log(ug) || {}).arrets || []).filter(function (x) { return x.id !== id; }) });
+      try { toast('Période supprimée'); } catch (e) { }
+      try { render(); } catch (e) { }
+    };
+  });
+}
+var t0 = null;
+function planifier() { clearTimeout(t0); t0 = setTimeout(function () { try { brancher(); } catch (e) { console.warn('période passée', e); } }, 80); }
+window.addEventListener('hashchange', planifier);
+(function attendre() { var app = document.getElementById('app'); if (!app) return setTimeout(attendre, 500);
+  new MutationObserver(function () { if (/^#\/logement\//.test(location.hash || '')) planifier(); }).observe(app, { childList: true }); planifier(); })();
+window.EvoludPeriodePassee = { brancher: brancher };
+})();
