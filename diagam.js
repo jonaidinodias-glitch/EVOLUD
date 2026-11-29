@@ -995,3 +995,122 @@ function recevoir() {
 (window.EVX_READY || Promise.resolve()).then(function () { setTimeout(function () { recevoir(); envoyer(); }, 3000); setInterval(function () { recevoir(); envoyer(); }, 8000); });
 window.EvoludPartage = { envoyer: envoyer, recevoir: recevoir };
 })();
+
+/* Évolud – 📷 tâches prouvées par les photos Gamma (v1.0) · fait par Saïd OUFQIR
+ * Le bouton « 🔄 Gamma → Évolud » lit aussi la page « Travaux » de chaque logement (gphoto.js) et l'envoie au serveur
+ * (params gphD1…gphDn + gphMeta). Ici, l'appli relie ces photos aux tâches :
+ *  - une photo « après travaux » dont le commentaire désigne une prestation (ex. « Trappe posée en BP » → Création trappes BP) ;
+ *  - une ligne de travaux validée « (Terminé) » dans Gamma : toutes les prestations qu'elle cite (commentaire VTE, photos, articles).
+ * La tâche passe en « déposée Gamma » (comme une photo déjà déclarée), avec la preuve dans son historique.
+ * Prudent : chaque ligne Gamma ne peut clôturer que les prestations de sa famille (combles, VMC, menuiseries…),
+ * et si le côté (BP / BS) ou la variante reste incertain, on ne clôture que s'il n'y a qu'une seule tâche possible.
+ * Seul un conducteur déclenche la clôture (évite les doublons).
+ */
+(function () {
+'use strict';
+if (window.__evGph) return; window.__evGph = 1;
+var N = function (s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’']/g, ' ').replace(/\s+/g, ' '); };
+var cote = function (t) { var bp = /\bbp\b|batiment principal|bat princ/.test(t), bs = /\bbs\b|batiment second|bat sec|cuisine|annexe/.test(t); return bp && !bs ? 'BP' : bs && !bp ? 'BS' : ''; };
+var VMC = ['Instal VMC', 'Rempl VMC', 'Instal VMR'];
+// règles : [famille, motif, prestations possibles (fonction du texte et du côté connu)]
+var R = [
+  ['combles', /trappe/, function (t, c) { c = cote(t) || c; return c ? ['Création trappes ' + c] : ['Création trappes BP', 'Création trappes BS']; }],
+  ['combles', /rampant/, function (t, c, art) { return art ? ['Rampant escalier', 'Rampant comble'] : /rampant.{0,25}escalier|escalier.{0,25}rampant/.test(t) ? ['Rampant escalier'] : /rampant.{0,25}comble|comble.{0,25}rampant/.test(t) ? ['Rampant comble'] : ['Rampant escalier', 'Rampant comble']; }],
+  ['combles', /comble|souffl|insuffl|flocon/, function (t, c) { if (/rampant|trappe/.test(t) && !/souffl|insuffl|flocon/.test(t)) return []; c = cote(t) || c; return c ? ['Soufflage ' + c] : ['Soufflage BP', 'Soufflage BS']; }],
+  ['combles', /degagement/, function (t) { return /piece|sejour|salon|chambre/.test(t) ? [] : ['Dégagement']; }],
+  ['combles', /plafond droit/, function () { return ['Plafond droit BS']; }],
+  ['combles', /(plafond.*(sdb|salle de bain))|((sdb|salle de bain).*plafond)/, function () { return ['Plafond sdb']; }],
+  ['combles', /debarras/, function () { return ['Débarras combles']; }],
+  ['combles', /mur.{0,15}froid|doublage/, function () { return ['Murs froids']; }],
+  ['combles', /plancher/, function () { return ['Réfection plancher']; }],
+  ['vmc', /\bvmc\b|\bvmr\b|bouche|extracteur|caisson/, function (t) { return /\bvmr\b/.test(t) ? ['Instal VMR'] : VMC; }],
+  ['vmc', /detalonn/, function () { return ['Détalonnage']; }],
+  ['vmc', /bouchement|reboucher|rebouchage/, function () { return ['Bouchement maç. ventilation']; }],
+  ['menuis', /porte.?fenetre/, function () { return ['PORTE FENETRE']; }],
+  ['menuis', /porte d.?entree|\bpe\b/, function () { return ['PE']; }],
+  ['menuis', /porte (bs|de service|arriere)/, function () { return ['PORTE BS']; }],
+  ['menuis', /velux|fenetre de toit/, function () { return ['VELUX']; }],
+  ['menuis', /menuiser|chassis|fenetre posee|pose fenetre/, function () { return ['MEXT']; }],
+  ['autre', /plomberie/, function () { return ['Plomberie']; }],
+  ['autre', /main courante/, function () { return ['Main courante escalier']; }],
+  ['autre', /garde.?corps/, function () { return ['Garde-corps intérieur']; }]
+];
+var famille = function (titre) { var t = N(titre);
+  if (/comble|isolation|rampant|plafond/.test(t)) return ['combles', 'autre'];
+  if (/vmc|ventil/.test(t)) return ['vmc'];
+  if (/menuiser|fenetre|porte|velux/.test(t)) return ['menuis'];
+  return null; };   // ligne inconnue : toutes les familles
+// prestations désignées par un texte (dans la famille de la ligne)
+function prestations(texte, fam, coteLigne, art) {
+  var t = N(texte), out = [];
+  R.forEach(function (r) { if (fam && fam.indexOf(r[0]) < 0) return; if (!r[1].test(t)) return; var p = r[2](t, coteLigne, art); if (p.length) out.push(p); });
+  return out;
+}
+var PAS_FAIT = /environ|existant|avant travaux|ouverture|a faire|a reprendre|manque|non (fait|pose|realise)/;
+
+var donnees = null, donneesLe = null;
+function lire() {
+  try { if (typeof DB === 'undefined' || !DB.params) return null; var m = DB.params.gphMeta; m = m && !m.deleted && m.v; if (!m || !m.n) return null;
+    if (donneesLe === m.le) return donnees;
+    var s = ''; for (var i = 1; i <= m.n; i++) { var p = DB.params['gphD' + i]; if (!p || p.deleted || typeof p.v !== 'string') return null; s += p.v; }
+    var d = JSON.parse(s); if (!d || !d.ug) return null; donnees = d; donneesLe = m.le; d.le = m.le; return d;
+  } catch (e) { console.warn('photos Gamma : lecture', e); return null; }
+}
+// liste des preuves pour un logement : [{prest:[...], src:'photo'|'ligne', txt, photo, ligne}]
+function preuves(ug) {
+  var d = lire(); if (!d || !d.ug[ug]) return [];
+  var out = [];
+  d.ug[ug].l.forEach(function (l) {
+    var titre = l[0], etat = l[1], visite = l[2], arts = l[3] || [], pend = l[4] || [], apres = l[5] || [];
+    var fam = famille(titre), cl = cote(N(visite));
+    apres.forEach(function (ph) { var c = ph[1] || ''; if (!c || PAS_FAIT.test(N(c))) return;
+      prestations(c, fam, cl).forEach(function (p) { out.push({ prest: p, src: 'photo', txt: c, photo: ph[0], ligne: titre }); }); });
+    if (/termin/i.test(etat)) {
+      var tout = [visite].concat(pend.map(function (x) { return x[1]; }), apres.map(function (x) { return x[1]; })).join(' \n ').split(/\n/).map(function (b) { return [b, 0]; })
+        .concat(arts.map(function (a) { return [a[0], 1]; }));   // articles du bon de commande : libellés génériques, traités avec prudence
+      // chaque morceau de texte séparément, pour garder le bon côté (BP / BS) de chaque phrase
+      tout.forEach(function (x) { var bout = x[0]; if (!bout.trim()) return; prestations(bout, fam, cl, x[1]).forEach(function (p) { out.push({ prest: p, src: 'ligne', txt: bout.trim().slice(0, 80), ligne: titre }); }); });
+    }
+  });
+  return out;
+}
+var ouverte = function (t) { return t && !t.deleted && ['terminee', 'gamma'].indexOf(t.statut) < 0; };
+var tachesDe = function (ug) { try { return typeof tachesOf === 'function' ? tachesOf(ug) : Object.values(DB.taches).filter(function (t) { return t.ug === ug && !t.deleted; }); } catch (e) { return []; } };
+// tâches à clôturer : [[tâche, preuve]]
+function aCloturer() {
+  var d = lire(); if (!d) return [];
+  var res = [], vu = {};
+  Object.keys(d.ug).forEach(function (ug) {
+    var T = tachesDe(ug).filter(ouverte); if (!T.length) return;
+    preuves(ug).forEach(function (p) {
+      var cand = T.filter(function (t) { return p.prest.indexOf(t.prest) >= 0 && !vu[t.id]; });
+      if (!cand.length) return;
+      if (p.prest.length > 1) { var noms = {}; cand.forEach(function (t) { noms[t.prest] = 1; }); if (Object.keys(noms).length > 1) return; }   // incertain : plusieurs possibilités ouvertes
+      cand.forEach(function (t) { vu[t.id] = 1; res.push([t, p]); });
+    });
+  });
+  return res;
+}
+var enCours = false;
+function cloturer() {
+  if (enCours) return; enCours = true;
+  try {
+    if (typeof upsert !== 'function' || typeof ME === 'undefined' || !ME) return;
+    if (typeof can === 'function' && !can('conducteur')) return;
+    var d = lire(); if (!d) return;
+    var X = aCloturer(); if (!X.length) return;
+    X.forEach(function (x) { var t = x[0], p = x[1];
+      t.statut = 'gamma'; t.motif = ''; t.doneSrc = 'gph'; t.doneAt = t.doneAt || d.le || Date.now(); t.gammaAt = t.gammaAt || t.doneAt; t.doneBy = ME.id;
+      if (p.photo) t.gphPhoto = (d.base || '') + p.photo;
+      t.rdvLog = (t.rdvLog || []).concat([{ ts: Date.now(), par: ME.id, type: 'cloture', txt: 'Clôturée automatiquement : ' + (p.src === 'photo' ? 'photo après travaux dans Gamma « ' + p.txt + ' »' : 'ligne « ' + p.ligne + ' » terminée dans Gamma (« ' + p.txt + ' »)') }]);
+      upsert('taches', t); });
+    try { if (typeof toast === 'function') toast('📷 ' + X.length + ' tâche(s) clôturée(s) d\'après les photos Gamma', 5000); } catch (e) { }
+    // l'écran n'est redessiné que s'il montre un logement ou une tâche concernés (le redessin complet de l'accueil coûte plusieurs secondes)
+    try { var h = location.hash || ''; if (typeof render === 'function' && X.some(function (x) { return h.indexOf(x[0].id) >= 0 || h.indexOf(x[0].ug) >= 0; })) setTimeout(render, 50); } catch (e) { }
+  } catch (e) { console.warn('photos Gamma', e); }
+  finally { enCours = false; }
+}
+setTimeout(cloturer, 9000); setInterval(cloturer, 120000);
+window.addEventListener('hashchange', function () { setTimeout(cloturer, 1800); });
+window.EvoludPhotosGamma = { preuves: preuves, aCloturer: aCloturer, cloturer: cloturer, lire: lire };
+})();
