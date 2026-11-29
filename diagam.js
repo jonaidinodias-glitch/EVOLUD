@@ -1485,7 +1485,9 @@ window.EvoludProgramme = { compter: compter };
  * Saïd : « savoir à quel stade nous en sommes financièrement d'après toutes les VTE faites : le réel et le bon de
  * commande, le gain, tout ce qui est en vert ». Même règle que Gamma (« Delta budget – total », vert si ≥ 0) :
  *   gain = budget cible de l'UG − total du bon de commande.
- * Budget cible : celui relevé sur Gamma (log.bdc.bud), sinon le forfait Gamma du scénario final (EVOLUD_MT.sc).
+ * Les forfaits Gamma par scénario sont gonflés (jamais obtenus) : la référence est la médiane des bons de commande
+ *   réellement obtenus pour le même scénario final (log.s). Gain = bon de commande de la VTE − référence réaliste :
+ *   vert = la VTE a rapporté plus qu'un logement habituel du même scénario.
  * Bon de commande : total Gamma relevé (log.bdc.tot), sinon la commande validée (EVOLUD_MT.ug[ug].m).
  * Écran #/gain (lien dans le Cockpit) : période (30 j, 3 mois, depuis le début), totaux, gains en vert, pertes en rouge,
  * détail par mois de VTE et par logement, export Excel. Hors logements annulés. Lecture seule.
@@ -1509,18 +1511,33 @@ function dateVTE(ug) {
   try { var N = window.EVO_XLD && EVO_XLD.N && EVO_XLD.N[ug]; if (N && N[0]) return String(N[0]).slice(0, 10); } catch (e) { }
   return '';
 }
+// Référence réaliste par scénario : les forfaits Gamma sont gonflés (Saïd : « on n'a jamais eu ces montants »).
+// On prend la MÉDIANE des bons de commande réellement obtenus pour le même scénario (au moins 5 logements),
+// sinon le forfait × le ratio global commandes / forfaits constaté sur tout le chantier.
+function commande(ug, M) { var l = log(ug) || {}, b = l.bdc || {}, g = (M.ug || {})[ug] || {}; var t = num(b.tot), src = 'bon de commande Gamma'; if (t === null && num(g.m) !== null) { t = num(g.m); src = 'commande validée'; } return [t, src]; }
+function references(U, M) {
+  var P = {}, sf = 0, sc = 0;
+  U.forEach(function (ug) { var l = log(ug) || {}, s = +l.s || 0, c = commande(ug, M)[0]; if (!s || c === null || c <= 0) return; (P[s] = P[s] || []).push(c); if (M.sc && M.sc[s]) { sf += +M.sc[s]; sc += c; } });
+  var ratio = sf ? sc / sf : 1, R = {};
+  Object.keys(M.sc || {}).concat(Object.keys(P)).forEach(function (s) {
+    var X = (P[s] || []).slice().sort(function (a, b) { return a - b; });
+    if (X.length >= 5) { var m = X.length >> 1; R[s] = { v: X.length % 2 ? X[m] : (X[m - 1] + X[m]) / 2, n: X.length, src: 'médiane de ' + X.length + ' commandes du scénario ' + s }; }
+    else if (M.sc && M.sc[s]) R[s] = { v: +M.sc[s] * ratio, n: X.length, src: 'forfait × ' + Math.round(ratio * 100) + ' % (ratio constaté)' };
+  });
+  return { R: R, ratio: ratio };
+}
+var refsCache = null;
 function lignes() {
   var M = window.EVOLUD_MT || { sc: {}, ug: {} }, U = {}, out = [];
   try { (SEED.logements || []).forEach(function (x) { U[x.ug] = 1; }); } catch (e) { }
   try { Object.keys(DB.logements || {}).forEach(function (u) { U[u] = 1; }); } catch (e) { }
-  Object.keys(U).forEach(function (ug) {
-    try { if (typeof inCh === 'function' && !inCh(ug)) return; } catch (e) { }
-    if (annule(ug)) return;
+  var L = Object.keys(U).filter(function (ug) { try { if (typeof inCh === 'function' && !inCh(ug)) return false; } catch (e) { } return !annule(ug); });
+  var RF = references(L, M); refsCache = RF;
+  L.forEach(function (ug) {
     var d = dateVTE(ug); if (!d || d > auj()) return;
-    var l = log(ug) || {}, s = +l.s || 0, b = l.bdc || {}, g = (M.ug || {})[ug] || {};
-    var bud = num(b.bud), srcB = 'budget cible Gamma'; if (bud === null && s && M.sc && M.sc[s]) { bud = +M.sc[s]; srcB = 'forfait scénario ' + s; }
-    var tot = num(b.tot), srcC = 'bon de commande Gamma'; if (tot === null && num(g.m) !== null) { tot = num(g.m); srcC = 'commande validée'; }
-    out.push({ ug: ug, a: l.a || '', v: l.v || '', d: d, s: s, bud: bud, tot: tot, delta: (bud !== null && tot !== null) ? bud - tot : null, srcB: srcB, srcC: srcC });
+    var l = log(ug) || {}, s = +l.s || 0, s0 = +l.s0 || s, cm = commande(ug, M), tot = cm[0], r = RF.R[s] || null;
+    var ref = r ? r.v : null;
+    out.push({ ug: ug, a: l.a || '', v: l.v || '', d: d, s: s, s0: s0, bud: ref, srcB: r ? r.src : 'scénario inconnu', forf: (M.sc && M.sc[s]) ? +M.sc[s] : null, tot: tot, srcC: cm[1], delta: (ref !== null && tot !== null) ? tot - ref : null });
   });
   return out.sort(function (a, b) { return b.d.localeCompare(a.d) || a.ug.localeCompare(b.ug); });
 }
@@ -1531,34 +1548,34 @@ function ecran() {
   var P = T.filter(function (x) { return !deb || x.d >= deb; }), C = P.filter(function (x) { return x.delta !== null; }), sans = P.length - C.length;
   var som = function (X, f) { return X.reduce(function (s, x) { return s + (f(x) || 0); }, 0); };
   var gain = som(C, function (x) { return x.delta > 0 ? x.delta : 0; }), perte = som(C, function (x) { return x.delta < 0 ? -x.delta : 0; });
-  var bud = som(C, function (x) { return x.bud; }), tot = som(C, function (x) { return x.tot; }), net = bud - tot;
+  var bud = som(C, function (x) { return x.bud; }), tot = som(C, function (x) { return x.tot; }), net = tot - bud;
   var nG = C.filter(function (x) { return x.delta > 0; }).length, nP = C.filter(function (x) { return x.delta < 0; }).length;
   var parMois = {}; C.forEach(function (x) { var k = x.d.slice(0, 7); var o = parMois[k] = parMois[k] || { n: 0, bud: 0, tot: 0 }; o.n++; o.bud += x.bud; o.tot += x.tot; });
   var vert = 'var(--green,#2e7d32)', rouge = 'var(--red,#C00000)';
   var btn = function (k, l) { return '<button class="btn sm ' + (periode === k ? '' : 'sec') + '" data-gp="' + k + '">' + l + '</button>'; };
-  var h = '<div class="card"><h3>📈 Gain des VTE : budget cible − bon de commande</h3>' +
+  var h = '<div class="card"><h3>📈 Gain des VTE : bon de commande − commande habituelle du scénario</h3>' +
     '<div class="row" style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">' + btn('30', '30 jours') + btn('90', '3 mois') + btn('tout', 'Depuis le début') + '</div>' +
     '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px">' +
-    '<div><div class="mut small">Gain net</div><div style="font-size:24px;font-weight:800;color:' + (net >= 0 ? vert : rouge) + '">' + sg(net) + '</div><div class="mut small">' + (bud ? Math.round(net / bud * 1000) / 10 : 0) + ' % du budget</div></div>' +
+    '<div><div class="mut small">Gain net</div><div style="font-size:24px;font-weight:800;color:' + (net >= 0 ? vert : rouge) + '">' + sg(net) + '</div><div class="mut small">' + (bud ? (net >= 0 ? '+' : '') + Math.round(net / bud * 1000) / 10 : 0) + ' % par rapport à l\'habituel</div></div>' +
     '<div><div class="mut small">VTE avec bon de commande</div><div style="font-size:24px;font-weight:800">' + C.length + '</div><div class="mut small">' + (sans ? sans + ' VTE sans commande connue' : 'toutes ont un montant') + '</div></div>' +
-    '<div><div class="mut small">En vert (sous le budget)</div><div style="font-size:18px;font-weight:800;color:' + vert + '">' + sg(gain) + '</div><div class="mut small">' + nG + ' logement(s)</div></div>' +
-    '<div><div class="mut small">En rouge (au-dessus)</div><div style="font-size:18px;font-weight:800;color:' + rouge + '">' + (perte ? '−' + eur(perte) : '0 €') + '</div><div class="mut small">' + nP + ' logement(s)</div></div></div>' +
-    '<div class="small" style="margin-top:8px">Budget cible : <b>' + eur(bud) + '</b> · Bons de commande : <b>' + eur(tot) + '</b></div>' +
-    '<div class="small mut" style="margin-top:4px">Même calcul que Gamma (« Delta budget – total ») : budget cible de l\'UG moins le total du bon de commande. Vert = commande sous le budget. Sans budget relevé sur Gamma, on prend le forfait du scénario.</div>' +
+    '<div><div class="mut small">En vert (mieux que d\'habitude)</div><div style="font-size:18px;font-weight:800;color:' + vert + '">' + sg(gain) + '</div><div class="mut small">' + nG + ' logement(s)</div></div>' +
+    '<div><div class="mut small">En rouge (moins que d\'habitude)</div><div style="font-size:18px;font-weight:800;color:' + rouge + '">' + (perte ? '−' + eur(perte) : '0 €') + '</div><div class="mut small">' + nP + ' logement(s)</div></div></div>' +
+    '<div class="small" style="margin-top:8px">Bons de commande obtenus : <b>' + eur(tot) + '</b> · Référence habituelle : <b>' + eur(bud) + '</b>' + (refsCache ? ' · ratio réel commandes / forfaits Gamma : <b>' + Math.round(refsCache.ratio * 100) + ' %</b>' : '') + '</div>' +
+    '<div class="small mut" style="margin-top:4px">Les forfaits Gamma par scénario sont gonflés : la référence est la commande habituellement obtenue pour le même scénario final (médiane des bons de commande réels). Vert = la VTE a rapporté plus que d\'habitude, rouge = moins. Scénario initial entre parenthèses s\'il a changé.</div>' +
     '<div class="row" style="margin-top:8px"><button class="btn sm" id="gnX">⬇️ Excel</button></div></div>';
   var mk = Object.keys(parMois).sort().reverse();
-  if (mk.length) h += '<div class="card"><h3>Par mois de VTE</h3><table class="t small"><tr><th>Mois</th><th>VTE</th><th style="text-align:right">Budget</th><th style="text-align:right">Commandé</th><th style="text-align:right">Gain</th></tr>' +
-    mk.map(function (k) { var o = parMois[k], d = o.bud - o.tot; return '<tr><td>' + MOIS[+k.slice(5) - 1] + ' ' + k.slice(0, 4) + '</td><td>' + o.n + '</td><td style="text-align:right;white-space:nowrap">' + eur(o.bud) + '</td><td style="text-align:right;white-space:nowrap">' + eur(o.tot) + '</td><td style="text-align:right;white-space:nowrap;font-weight:700;color:' + (d >= 0 ? vert : rouge) + '">' + sg(d) + '</td></tr>'; }).join('') + '</table></div>';
-  h += '<div class="card"><h3>Par logement (' + P.length + ')</h3><div style="overflow:auto"><table class="t small"><tr><th>UG</th><th>VTE</th><th>Sc.</th><th style="text-align:right">Budget</th><th style="text-align:right">Commande</th><th style="text-align:right">Gain</th></tr>' +
-    P.map(function (x) { return '<tr><td><a href="#/logement/' + e_(x.ug) + '">' + e_(x.ug) + '</a><div class="mut">' + e_(x.a) + '</div></td><td>' + fr(x.d) + '</td><td>' + (x.s || '') + '</td><td style="text-align:right;white-space:nowrap">' + (x.bud !== null ? eur(x.bud) : '–') + '</td><td style="text-align:right;white-space:nowrap">' + (x.tot !== null ? eur(x.tot) : '<span class="mut">à relever</span>') + '</td><td style="text-align:right;white-space:nowrap;font-weight:700;color:' + (x.delta === null ? 'inherit' : x.delta >= 0 ? vert : rouge) + '">' + (x.delta === null ? '–' : sg(x.delta)) + '</td></tr>'; }).join('') + '</table></div></div>';
+  if (mk.length) h += '<div class="card"><h3>Par mois de VTE</h3><table class="t small"><tr><th>Mois</th><th>VTE</th><th style="text-align:right">Habituel</th><th style="text-align:right">Commandé</th><th style="text-align:right">Gain</th></tr>' +
+    mk.map(function (k) { var o = parMois[k], d = o.tot - o.bud; return '<tr><td>' + MOIS[+k.slice(5) - 1] + ' ' + k.slice(0, 4) + '</td><td>' + o.n + '</td><td style="text-align:right;white-space:nowrap">' + eur(o.bud) + '</td><td style="text-align:right;white-space:nowrap">' + eur(o.tot) + '</td><td style="text-align:right;white-space:nowrap;font-weight:700;color:' + (d >= 0 ? vert : rouge) + '">' + sg(d) + '</td></tr>'; }).join('') + '</table></div>';
+  h += '<div class="card"><h3>Par logement (' + P.length + ')</h3><div style="overflow:auto"><table class="t small"><tr><th>UG</th><th>VTE</th><th>Sc.</th><th style="text-align:right">Commande</th><th style="text-align:right">Habituel</th><th style="text-align:right">Gain</th></tr>' +
+    P.map(function (x) { return '<tr><td><a href="#/logement/' + e_(x.ug) + '">' + e_(x.ug) + '</a><div class="mut">' + e_(x.a) + '</div></td><td>' + fr(x.d) + '</td><td>' + (x.s || '') + (x.s0 && x.s0 !== x.s ? ' <span class="mut">(' + x.s0 + ')</span>' : '') + '</td><td style="text-align:right;white-space:nowrap">' + (x.tot !== null ? eur(x.tot) : '<span class="mut">à relever</span>') + '</td><td style="text-align:right;white-space:nowrap">' + (x.bud !== null ? eur(x.bud) : '–') + '</td><td style="text-align:right;white-space:nowrap;font-weight:700;color:' + (x.delta === null ? 'inherit' : x.delta >= 0 ? vert : rouge) + '">' + (x.delta === null ? '–' : sg(x.delta)) + '</td></tr>'; }).join('') + '</table></div></div>';
   document.getElementById('app').innerHTML = h;
   [].slice.call(document.querySelectorAll('[data-gp]')).forEach(function (b) { b.onclick = function () { periode = b.getAttribute('data-gp'); ecran(); }; });
   document.getElementById('gnX').onclick = function () {
-    var H = ['UG', 'Adresse', 'Ville', 'Date VTE', 'Scénario', 'Budget cible €', 'Source budget', 'Bon de commande €', 'Source commande', 'Gain (budget − commande) €'];
-    var R = P.map(function (x) { return [x.ug, x.a, x.v, fr(x.d), x.s || '', x.bud !== null ? Math.round(x.bud) : '', x.srcB, x.tot !== null ? Math.round(x.tot) : '', x.tot !== null ? x.srcC : '', x.delta !== null ? Math.round(x.delta) : '']; });
-    R.push([]); R.push(['TOTAL (VTE avec commande)', '', '', '', '', Math.round(bud), '', Math.round(tot), '', Math.round(net)]);
+    var H = ['UG', 'Adresse', 'Ville', 'Date VTE', 'Scénario initial', 'Scénario final', 'Bon de commande €', 'Source commande', 'Commande habituelle du scénario €', 'Calcul de la référence', 'Gain (commande − habituel) €', 'Forfait Gamma (info) €'];
+    var R = P.map(function (x) { return [x.ug, x.a, x.v, fr(x.d), x.s0 || '', x.s || '', x.tot !== null ? Math.round(x.tot) : '', x.tot !== null ? x.srcC : '', x.bud !== null ? Math.round(x.bud) : '', x.srcB, x.delta !== null ? Math.round(x.delta) : '', x.forf !== null ? x.forf : '']; });
+    R.push([]); R.push(['TOTAL (VTE avec commande)', '', '', '', '', '', Math.round(tot), '', Math.round(bud), '', Math.round(net), '']);
     var nom = 'Evolud_gain_VTE_' + t + '.xlsx';
-    try { if (typeof xlsx === 'function' && typeof download === 'function') return download(xlsx([{ name: 'Gain VTE', rows: [H].concat(R), widths: [9, 28, 18, 11, 9, 13, 20, 14, 20, 16] }]), nom); } catch (e) { }
+    try { if (typeof xlsx === 'function' && typeof download === 'function') return download(xlsx([{ name: 'Gain VTE', rows: [H].concat(R), widths: [9, 28, 18, 11, 9, 9, 14, 20, 16, 34, 14, 13] }]), nom); } catch (e) { }
     var csv = [H].concat(R).map(function (r) { return r.map(function (c) { return '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"'; }).join(';'); }).join('\n');
     var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = nom.replace('.xlsx', '.csv'); document.body.appendChild(a); a.click(); a.remove();
   };
@@ -1568,8 +1585,8 @@ function brancher() { try { if (typeof routes === 'undefined') return false; rou
 function lienCockpit() {
   if (!/^#\/(cockpit|tdb)/.test(location.hash || '')) return;
   var t = document.querySelector('#app .tdb'); if (!t || t.querySelector('#gnLien')) return;
-  var C = lignes().filter(function (x) { return x.delta !== null; }), net = C.reduce(function (s, x) { return s + x.delta; }, 0);
-  var h = '<a class="tdb-g" id="gnLien" href="#/gain" style="display:block;text-decoration:none;color:inherit"><div class="tdb-l">Gain des VTE (budget cible − bon de commande, ' + C.length + ' VTE)</div><div class="n" style="font-size:22px">' + sg(net) + '</div></a>';
+  var C = lignes().filter(function (x) { return x.delta !== null && x.d >= moins(auj(), 90); }), net = C.reduce(function (s, x) { return s + x.delta; }, 0);
+  var h = '<a class="tdb-g" id="gnLien" href="#/gain" style="display:block;text-decoration:none;color:inherit"><div class="tdb-l">Gain des VTE des 3 derniers mois (commande − habituel du scénario, ' + C.length + ' VTE)</div><div class="n" style="font-size:22px">' + sg(net) + '</div></a>';
   var p = t.querySelector('#prgBloc'); if (p) p.insertAdjacentHTML('afterend', h); else t.insertAdjacentHTML('beforeend', h);
 }
 var t0 = null;
