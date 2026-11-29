@@ -1202,3 +1202,127 @@ window.addEventListener('hashchange', planifier);
   new MutationObserver(function () { if (/^#\/logement\//.test(location.hash || '')) planifier(); }).observe(app, { childList: true }); planifier(); })();
 window.EvoludPeriodePassee = { brancher: brancher };
 })();
+
+/* Évolud – 📄 dossier de neutralisation des pénalités + ✉️ mail de demande de diag complémentaire (v1.0) · fait par Saïd OUFQIR
+ * 1) Fiche logement, carte « ⛔ Arrêt de chantier » : bouton « 📄 Dossier pénalités (PDF) ». Il assemble, pour le client :
+ *    délais contractuels (finOf), jours de retard bruts / neutralisés / imputables et montants, périodes neutralisées
+ *    (gelsOf : attente diag client, arrêts, périodes passées, absences / refus prouvés) avec leurs justificatifs et
+ *    liens photo, puis ouvre l'impression (sur iPhone : « Enregistrer en PDF » ou partager).
+ * 2) Carte « ☢️ Diag amiante » d'une VTE / d'un logement : quand un complément est nécessaire (ou le diag manque),
+ *    bouton « ✉️ Mail de demande de diag » : mail prêt (UG, adresse, scénario, zones à sonder lues sur la carte).
+ * Lecture seule : ne modifie aucune donnée.
+ */
+(function () {
+'use strict';
+if (window.__evDossier) return; window.__evDossier = 1;
+var fr = function (s) { return s ? String(s).slice(0, 10).split('-').reverse().join('/') : '—'; };
+var e_ = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var eur = function (n) { n = Math.round(+n || 0); return n.toLocaleString('fr-FR') + ' €'; };
+var jours = function (a, b) { return Math.max(0, Math.round((new Date(String(b).slice(0, 10) + 'T12:00:00') - new Date(String(a).slice(0, 10) + 'T12:00:00')) / 864e5)); };
+var peut = function () { try { return typeof ME !== 'undefined' && ME && typeof can === 'function' && can('conducteur', 'chef', 'direction'); } catch (e) { return false; } };
+var ugDuHash = function () { var m = String(location.hash).match(/(?:^|[^\d])(\d{5,7})(?:[^\d]|$)/); return m ? m[1] : ''; };
+var photoUrl = function (id) { try { var p = DB.photos[id]; return p && (p.url || p.folderUrl) || ''; } catch (e) { return ''; } };
+var aujourdhui = function () { try { return today(); } catch (e) { return new Date().toISOString().slice(0, 10); } };
+
+/* ---------- 1. dossier pénalités ---------- */
+function justificatifs(ug) {
+  var l = log(ug) || {}, J = [];
+  if (l.dg && l.dg.dp) J.push({ deb: l.dg.dp, fin: l.dg.recu || aujourdhui(), motif: 'Attente diag complémentaire client', just: 'Diag complémentaire demandé le ' + fr(l.dg.dp) + (l.dg.recu ? ', reçu le ' + fr(l.dg.recu) : ', non reçu à ce jour'), lien: '' });
+  (l.arrets || []).forEach(function (a) { J.push({ deb: a.deb, fin: a.fin || aujourdhui(), motif: (a.passee ? 'Période déclarée : ' : 'Arrêt de chantier : ') + (a.motif || ''), just: a.note || (a.fin ? '' : 'arrêt en cours'), lien: a.photo ? photoUrl(a.photo) : '' }); });
+  var L = (l.journal || []).slice().sort(function (a, b) { return (a.date || '').localeCompare(b.date || ''); });
+  L.forEach(function (e, i) {
+    if (!(e.type === 'absent' || e.type === 'refus') || !e.preuve) return;
+    var nx = L.slice(i + 1).filter(function (x) { return x.type === 'venu' || ((x.type === 'rdv2' || x.type === 'rdv1') && x.rdv && x.rdv > e.date); })[0];
+    J.push({ deb: e.date, fin: nx ? (nx.rdv || nx.date) : aujourdhui(), motif: e.type === 'absent' ? 'Locataire absent le jour J' : 'Refus d\'accès du locataire', just: 'Constat du ' + fr(e.date) + (e.heure ? ' à ' + e.heure : '') + (e.note ? ' – ' + e.note : '') + ' (photo géolocalisée)', lien: photoUrl(e.preuve) });
+  });
+  return J.sort(function (a, b) { return String(a.deb).localeCompare(String(b.deb)); });
+}
+function html(ug) {
+  var l = log(ug) || {}, f = {}, R = null;
+  try { f = window.finOf ? finOf(ug) || {} : {}; } catch (e) { }
+  try { R = window.EVO_RISQUE ? EVO_RISQUE(ug) : null; } catch (e) { }
+  var J = justificatifs(ug), tot = J.reduce(function (s, x) { return s + jours(x.deb, x.fin); }, 0);
+  var lignes = [
+    ['Démarrage des travaux', f.limDem, f.deb, (f.jDem || 0) + (f.cDem || 0), f.cDem || 0, f.jDem || 0, f.penD],
+    ['Durée des travaux (délai plafond)', f.limPlaf, f.deb ? (window.travDates ? '' : '') : '', (f.jPlaf || 0) + (f.cPlaf || 0), f.cPlaf || 0, f.jPlaf || 0, f.penP],
+    ['Délai global (VTS)', f.limVTS, f.vts, (f.jGlob || 0) + (f.cGlob || 0), f.cGlob || 0, f.jGlob || 0, f.penG]
+  ];
+  var css = 'body{font:12px/1.45 -apple-system,Segoe UI,Arial,sans-serif;color:#1d2733;margin:24px}h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:18px 0 6px;color:#1f3a5f;border-bottom:2px solid #1f3a5f;padding-bottom:3px}' +
+    'table{border-collapse:collapse;width:100%}th,td{border:1px solid #c9d1dc;padding:5px 6px;text-align:left;vertical-align:top}th{background:#eef1f5}.n{text-align:right;white-space:nowrap}.mut{color:#66717f}.tot{font-weight:700;background:#f6f8fb}a{color:#1c4d9b;word-break:break-all}@page{margin:14mm}';
+  var h = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Dossier pénalités ' + e_(ug) + '</title><style>' + css + '</style></head><body>' +
+    '<h1>Dossier de neutralisation des pénalités – UG ' + e_(ug) + '</h1>' +
+    '<div class="mut">' + e_(l.a || '') + (l.v ? ', ' + e_(l.v) : '') + ' · scénario ' + e_(f.s || l.s || '?') + ' · établi le ' + fr(aujourdhui()) + (typeof ME !== 'undefined' && ME ? ' par ' + e_(ME.nom || '') : '') + ' – Bouygues Bâtiment Nord-Est</div>' +
+    '<h2>1. Point de départ et délais contractuels</h2><table><tr><th>Départ retenu</th><td>' + e_(f.depart || ('VTE du ' + fr(f.vte))) + '</td></tr>' +
+    '<tr><th>Démarrage limite</th><td>' + fr(f.limDem) + ' · démarrage réel : ' + fr(f.deb) + '</td></tr><tr><th>Fin des travaux limite</th><td>' + fr(f.limPlaf) + '</td></tr>' +
+    '<tr><th>VTS limite</th><td>' + fr(f.limVTS) + ' · VTS : ' + fr(f.vts) + '</td></tr></table>' +
+    '<h2>2. Retards : jours bruts, neutralisés et imputables</h2><table><tr><th>Délai</th><th>Limite</th><th class="n">Jours de dépassement</th><th class="n">Dont neutralisés (client / aléa)</th><th class="n">Jours imputables</th><th class="n">Pénalité imputable</th></tr>' +
+    lignes.map(function (x) { return '<tr><td>' + x[0] + '</td><td>' + fr(x[1]) + '</td><td class="n">' + x[3] + ' j</td><td class="n">' + x[4] + ' j</td><td class="n">' + x[5] + ' j</td><td class="n">' + eur(x[6]) + '</td></tr>'; }).join('') +
+    '<tr class="tot"><td colspan="5">Montant des pénalités à neutraliser (jours non imputables à Bouygues)</td><td class="n">' + eur(f.penC) + '</td></tr></table>' +
+    '<h2>3. Périodes neutralisées et justificatifs (' + J.length + ' période(s), ' + tot + ' j au total avant fusion des chevauchements)</h2>' +
+    (J.length ? '<table><tr><th>Du</th><th>Au</th><th class="n">Jours</th><th>Motif</th><th>Justificatif</th></tr>' + J.map(function (x) {
+      return '<tr><td>' + fr(x.deb) + '</td><td>' + fr(x.fin) + '</td><td class="n">' + jours(x.deb, x.fin) + '</td><td>' + e_(x.motif) + '</td><td>' + e_(x.just || '') + (x.lien ? '<br><a href="' + e_(x.lien) + '">' + e_(x.lien) + '</a>' : '') + '</td></tr>';
+    }).join('') + '</table>' : '<div class="mut">Aucune période neutralisée enregistrée pour ce logement.</div>') +
+    '<h2>4. Échanges avec le locataire</h2>' + journalHtml(l) +
+    '<div class="mut" style="margin-top:22px">Les jours d\'une période sont comptés une seule fois quand plusieurs périodes se chevauchent. Document généré par Évolud Chantier – fait par Saïd OUFQIR.</div></body></html>';
+  return h;
+}
+function journalHtml(l) {
+  var L = (l.journal || []).slice().sort(function (a, b) { return (a.date || '').localeCompare(b.date || ''); });
+  var T = { appel: 'Appel', sms: 'SMS', rdv1: 'RDV 1 (VT)', rdv2: 'RDV 2 (travaux)', absent: 'Absent le jour J', refus: 'Refus d\'accès', venu: 'RDV honoré' };
+  if (!L.length) return '<div class="mut">Aucun échange tracé.</div>';
+  return '<table><tr><th>Date</th><th>Événement</th><th>Résultat / note</th><th>Preuve</th></tr>' + L.map(function (e) {
+    var u = e.preuve ? photoUrl(e.preuve) : '';
+    return '<tr><td>' + fr(e.date) + ' ' + e_(e.heure || '') + '</td><td>' + e_(T[e.type] || e.type) + (e.rdv ? ' → ' + fr(e.rdv) : '') + '</td><td>' + e_(e.res || '') + (e.note ? ' – ' + e_(e.note) : '') + '</td><td>' + (u ? '<a href="' + e_(u) + '">photo</a>' : (e.preuve ? 'photo (sur le téléphone)' : '')) + '</td></tr>';
+  }).join('') + '</table>';
+}
+function imprimer(ug) {
+  var h = html(ug), fr_ = document.getElementById('evDossierFrame');
+  if (fr_) fr_.remove();
+  fr_ = document.createElement('iframe'); fr_.id = 'evDossierFrame';
+  fr_.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(fr_);
+  var d = fr_.contentWindow.document; d.open(); d.write(h); d.close();
+  setTimeout(function () { try { fr_.contentWindow.focus(); fr_.contentWindow.print(); } catch (e) { var w = window.open('', '_blank'); if (w) { w.document.write(h); w.document.close(); w.print(); } } }, 300);
+}
+function brancherDossier() {
+  if (!/^#\/logement\//.test(location.hash || '') || !peut()) return;
+  var ug = ugDuHash(); if (!ug) return;
+  var h = [].slice.call(document.querySelectorAll('#app h3')).filter(function (x) { return /Arrêt de chantier/.test(x.textContent); })[0];
+  var c = h && h.closest('.card'); if (!c || c.querySelector('#evDossierBtn')) return;
+  c.insertAdjacentHTML('beforeend', '<div style="margin-top:10px"><button type="button" class="btn sm" id="evDossierBtn">📄 Dossier pénalités (PDF)</button>' +
+    '<div class="small mut" style="margin-top:4px">Délais, jours neutralisés, justificatifs et preuves, prêts à envoyer au client pour faire retirer les pénalités qui ne sont pas de notre fait.</div></div>');
+  document.getElementById('evDossierBtn').onclick = function () { imprimer(ug); };
+}
+
+/* ---------- 2. mail de demande de diag complémentaire ---------- */
+function brancherMail() {
+  var c = document.getElementById('dgaC'); if (!c || c.querySelector('#evMailDiag')) return;
+  var t = c.textContent || '', manque = /DIAG MANQUANT|Aucun diag amiante/.test(t), compl = /Diag complémentaire : OUI|Complément à vérifier/.test(t);
+  if (!manque && !compl) return;
+  var ug = ugDuHash(); if (!ug) return;
+  var items = [];
+  [].slice.call(c.querySelectorAll('b')).forEach(function (b) { if (/à faire sonder/.test(b.textContent)) { var ul = b.parentNode.querySelector('ul'); if (ul) items = [].slice.call(ul.querySelectorAll('li')).map(function (li) { return li.textContent.trim(); }); } });
+  var l = {}; try { l = log(ug) || {}; } catch (e) { }
+  var sc = ''; try { sc = (window.finOf && finOf(ug) || {}).s || l.s || ''; } catch (e) { }
+  var tv = ''; var m = t.match(/Analyse faite selon : [^→]*→\s*([^\n]*?)(Diag complémentaire|Amiante :|Impact|📄|$)/); if (m) tv = m[1].trim();
+  var objet = (manque ? 'Demande de repérage amiante avant travaux' : 'Demande de diag amiante complémentaire') + ' – UG ' + ug + (l.a ? ' – ' + l.a : '');
+  var corps = 'Bonjour,\n\n' + (manque ? 'Aucun repérage amiante avant travaux n\'est disponible pour le logement ci-dessous. Merci de réaliser un diagnostic complet.' :
+    'Après analyse du rapport amiante au regard des travaux prévus, le repérage du logement ci-dessous est à compléter.') +
+    '\n\nUG ' + ug + (l.a ? ' – ' + l.a : '') + (l.v ? ', ' + l.v : '') + (sc ? '\nScénario : ' + sc : '') + (tv ? '\nTravaux prévus : ' + tv : '') +
+    (items.length ? '\n\nZones à sonder :\n- ' + items.join('\n- ') : '') +
+    '\n\nMerci de nous indiquer vos disponibilités et de nous transmettre le rapport dès qu\'il est prêt, afin de lancer les travaux.\n\nCordialement,\n\n' + (typeof ME !== 'undefined' && ME && ME.nom ? ME.nom : '') + '\nBouygues Bâtiment Nord-Est';
+  var zone = c.querySelector('[data-dga="msg"]') || c;
+  zone.insertAdjacentHTML('beforebegin', '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><a class="btn sm" id="evMailDiag" href="mailto:?subject=' + encodeURIComponent(objet) + '&body=' + encodeURIComponent(corps) + '">✉️ Mail de demande de diag</a>' +
+    '<button type="button" class="btn sm sec" id="evMailCopie">📋 Copier le texte</button></div>');
+  document.getElementById('evMailCopie').onclick = function () {
+    var txt = 'Objet : ' + objet + '\n\n' + corps;
+    (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { try { toast('Texte du mail copié'); } catch (e) { } }, function () { prompt('Copie ce texte :', txt); });
+  };
+}
+var t0 = null;
+function planifier() { clearTimeout(t0); t0 = setTimeout(function () { try { brancherDossier(); } catch (e) { console.warn('dossier pénalités', e); } try { brancherMail(); } catch (e) { console.warn('mail diag', e); } }, 120); }
+window.addEventListener('hashchange', planifier);
+(function attendre() { var app = document.getElementById('app'); if (!app) return setTimeout(attendre, 500);
+  new MutationObserver(function () { if (/logement|vte|visite/i.test(location.hash || '')) planifier(); }).observe(app, { childList: true, subtree: true }); planifier(); })();
+window.EvoludDossier = { html: html, imprimer: imprimer, justificatifs: justificatifs };
+})();
