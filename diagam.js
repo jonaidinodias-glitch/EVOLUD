@@ -1046,7 +1046,9 @@ function prestations(texte, fam, coteLigne, art) {
   R.forEach(function (r) { if (fam && fam.indexOf(r[0]) < 0) return; if (!r[1].test(t)) return; var p = r[2](t, coteLigne, art); if (p.length) out.push(p); });
   return out;
 }
-var PAS_FAIT = /environ|existant|avant travaux|ouverture|a faire|a reprendre|manque|non (fait|pose|realise)/;
+var PAS_FAIT = /environ|existant|avant travaux|ouverture|a faire|a reprendre|reprise|manque|non (fait|pose|posee|realise|termine)|pas (fait|pose|posee|realise|termine|possible|accessible)/;
+// blocages : la prestation citée n'est PAS finie (double plafond, amiante, attente…) – jamais de clôture pour elle sur cette ligne
+var BLOQUE = /double plafond|2e plafond|second plafond|presence|amiante|plomb|bloqu|impossible|attente|refus|absent|report|suspendu|arret|stop|probleme|reserve|danger|sondage|diag/;
 
 var donnees = null, donneesLe = null;
 function lire() {
@@ -1063,13 +1065,21 @@ function preuves(ug) {
   d.ug[ug].l.forEach(function (l) {
     var titre = l[0], etat = l[1], visite = l[2], arts = l[3] || [], pend = l[4] || [], apres = l[5] || [];
     var fam = famille(titre), cl = cote(N(visite));
-    apres.forEach(function (ph) { var c = ph[1] || ''; if (!c || PAS_FAIT.test(N(c))) return;
-      prestations(c, fam, cl).forEach(function (p) { out.push({ prest: p, src: 'photo', txt: c, photo: ph[0], ligne: titre }); }); });
+    // prestations bloquées sur cette ligne : un commentaire de photo (pendant ou après travaux) parle de double plafond, amiante, attente…
+    // (le commentaire de la VTE n'est pas pris : il date d'avant le diag)
+    var bloq = {};
+    pend.map(function (x) { return x[1]; }).concat(apres.map(function (x) { return x[1]; })).join(' \n ').split(/\n/).forEach(function (b) {
+      var n = N(b); if (!BLOQUE.test(n)) return;
+      var P = prestations(b, fam, cl); if (!P.length) bloq['*'] = 1;   // blocage sans prestation nommée (« présence double plafond ») : toute la ligne
+      P.forEach(function (p) { p.forEach(function (x) { bloq[x] = 1; }); }); });
+    var libre = function (p) { return !bloq['*'] && !p.some(function (x) { return bloq[x]; }); };
+    apres.forEach(function (ph) { var c = ph[1] || '', n = N(c); if (!c || PAS_FAIT.test(n) || BLOQUE.test(n)) return;
+      prestations(c, fam, cl).forEach(function (p) { if (libre(p)) out.push({ prest: p, src: 'photo', txt: c, photo: ph[0], ligne: titre }); }); });
     if (/termin/i.test(etat)) {
       var tout = [visite].concat(pend.map(function (x) { return x[1]; }), apres.map(function (x) { return x[1]; })).join(' \n ').split(/\n/).map(function (b) { return [b, 0]; })
         .concat(arts.map(function (a) { return [a[0], 1]; }));   // articles du bon de commande : libellés génériques, traités avec prudence
       // chaque morceau de texte séparément, pour garder le bon côté (BP / BS) de chaque phrase
-      tout.forEach(function (x) { var bout = x[0]; if (!bout.trim()) return; prestations(bout, fam, cl, x[1]).forEach(function (p) { out.push({ prest: p, src: 'ligne', txt: bout.trim().slice(0, 80), ligne: titre }); }); });
+      tout.forEach(function (x) { var bout = x[0]; if (!bout.trim() || PAS_FAIT.test(N(bout)) || BLOQUE.test(N(bout))) return; prestations(bout, fam, cl, x[1]).forEach(function (p) { if (libre(p)) out.push({ prest: p, src: 'ligne', txt: bout.trim().slice(0, 80), ligne: titre }); }); });
     }
   });
   return out;
