@@ -1419,3 +1419,64 @@ window.addEventListener('hashchange', function () { clearTimeout(t0); t0 = setTi
   new MutationObserver(function () { if (/^#\/(cockpit|tdb)/.test(location.hash || '')) { clearTimeout(t0); t0 = setTimeout(lienCockpit, 150); } }).observe(app, { childList: true }); })();
 window.EvoludFacturation = { ecran: ecran, calculer: calculer, mois: lignesDuMois };
 })();
+
+/* Évolud – 📋 avancement du programme, calé sur le planning d'Alexandre (v1.0) · fait par Saïd OUFQIR
+ * Saïd : « le nombre de logements est bien celui mis par Alexandre, cale-toi sur ses chiffres ».
+ * Bloc en haut du Cockpit : mêmes catégories que l'onglet « Tableau de bord » du planning Excel, calculées
+ * sur le planning partagé (EVO_XLD : A = annulés, D = commande initiale, N = logements complémentaires NEW),
+ * colonne « Statut logement » : commande = tous les logements non annulés (un UG en double dans l'Excel n'est compté qu'une fois) ; VTS (SR / AR / programmé) ; VTE (MOE) ;
+ * bloqués ; demande amiante (DIAG INI + DIAG COMPL) ; en travaux. Statuts inconnus et logements suivis dans l'appli
+ * mais absents du planning sont signalés. Lecture seule.
+ */
+(function () {
+'use strict';
+if (window.__evProg) return; window.__evProg = 1;
+var nb = function (n) { return (+n || 0).toLocaleString('fr-FR'); };
+function compter() {
+  var X = window.EVO_XLD || {}, D = X.D || {}, N = X.N || {}, A = X.A || [];
+  var c = { cmd: 0, annul: A.length, vtsSR: 0, vtsAR: 0, vtsProg: 0, vte: 0, bloq: 0, ini: 0, compl: 0, trav: 0, autres: {}, nNew: 0 };
+  var statut = function (s) {
+    s = String(s || '').trim(); var n = s.toLowerCase(); c.cmd++;
+    if (/^vts\s*sr/.test(n)) c.vtsSR++; else if (/^vts\s*ar/.test(n)) c.vtsAR++; else if (/^vts\s*progr/.test(n)) c.vtsProg++;
+    else if (/^moe/.test(n)) c.vte++; else if (/^bloquant/.test(n)) c.bloq++; else if (/^diag\s*ini/.test(n)) c.ini++;
+    else if (/^diag\s*compl/.test(n)) c.compl++; else if (/^travaux/.test(n)) c.trav++; else c.autres[s || '(vide)'] = (c.autres[s || '(vide)'] || 0) + 1;
+  };
+  Object.keys(D).forEach(function (u) { statut((D[u] || [])[0]); });
+  Object.keys(N).forEach(function (u) { c.nNew++; statut((N[u] || [])[1]); });
+  c.vts = c.vtsSR + c.vtsAR + c.vtsProg; c.amiante = c.ini + c.compl;
+  // logements suivis dans l'appli mais absents du planning
+  var P = {}; Object.keys(D).concat(Object.keys(N), A).forEach(function (u) { P[u] = 1; });
+  var hors = [];
+  try { var U = {}; (SEED.logements || []).forEach(function (x) { U[x.ug] = 1; }); Object.keys((typeof DB !== 'undefined' && DB.logements) || {}).forEach(function (u) { U[u] = 1; });
+    Object.keys(U).forEach(function (u) { if (P[u]) return; try { if (typeof inCh === 'function' && !inCh(u)) return; } catch (e) { } hors.push(u); }); } catch (e) { }
+  c.hors = hors; c.le = (X.R && X.R.le) || ''; c.nom = (window.__xldSrc && window.__xldSrc.nom) || '';
+  return c;
+}
+function bloc() {
+  var c = compter(); if (!c.cmd) return '';
+  var tot = c.vts + c.vte + c.bloq + c.amiante + c.trav, nAutres = Object.keys(c.autres).reduce(function (s, k) { return s + c.autres[k]; }, 0);
+  var seg = [['VTS', c.vts, '#5b8c3a'], ['VTE', c.vte, '#3f7fbf'], ['Bloqués', c.bloq, '#6b5ca5'], ['Amiante', c.amiante, '#8e2a2a'], ['Travaux', c.trav, '#c98a1b']];
+  var pct = function (n) { return c.cmd ? Math.round(n / c.cmd * 100) : 0; };
+  var lig = function (l, n, d) { return '<div class="tdb-r"><span>' + l + (d ? ' <span style="opacity:.7;font-size:12px">' + d + '</span>' : '') + '</span><b>' + nb(n) + '</b></div>'; };
+  return '<div class="tdb-g" id="prgBloc"><h3>Programme – ' + nb(c.cmd) + ' logements en commande</h3>' +
+    '<div style="display:flex;height:22px;border-radius:6px;overflow:hidden;margin:6px 0 8px" role="img" aria-label="Répartition des logements par étape">' +
+    seg.map(function (s) { return s[1] ? '<div title="' + s[0] + ' ' + s[1] + '" style="flex:' + s[1] + ';background:' + s[2] + ';color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;min-width:16px">' + s[1] + '</div>' : ''; }).join('') + '</div>' +
+    lig('VTS', c.vts, c.vtsSR + ' sans réserve · ' + c.vtsAR + ' avec réserves · ' + c.vtsProg + ' programmées') +
+    lig('VTE faite (MOE)', c.vte, pct(c.vte) + ' %') + lig('Bloqués', c.bloq, 'VTE faite, travaux suspendus') +
+    lig('Demande amiante', c.amiante, c.ini + ' initiales · ' + c.compl + ' complémentaires') + lig('En travaux', c.trav, '') +
+    lig('Annulés (hors commande)', c.annul, '') + lig('dont logements complémentaires (NEW)', c.nNew, '') +
+    (tot !== c.cmd || nAutres ? '<div class="tdb-l" style="margin-top:6px;color:#ffd7a8">⚠️ ' + nAutres + ' logement(s) avec un statut inconnu : ' + Object.keys(c.autres).map(function (k) { return k + ' (' + c.autres[k] + ')'; }).join(', ') + '</div>' : '<div class="tdb-l" style="margin-top:6px">✔ Toutes les catégories font bien ' + nb(c.cmd) + ' logements.</div>') +
+    '<div class="tdb-l" style="margin-top:4px">Source : planning Excel' + (c.nom ? ' « ' + c.nom + ' »' : '') + (c.le ? ' importé le ' + String(c.le).slice(0, 10).split('-').reverse().join('/') : '') + ' – colonne « Statut logement », comme le tableau de bord d\'Alexandre.</div></div>';
+}
+function poser() {
+  if (!/^#\/(cockpit|tdb)/.test(location.hash || '')) return;
+  var t = document.querySelector('#app .tdb'); if (!t || t.querySelector('#prgBloc')) return;
+  var h = bloc(); if (!h) return;
+  var tete = t.querySelector('.tdb-h'); if (tete) tete.insertAdjacentHTML('afterend', h); else t.insertAdjacentHTML('afterbegin', h);
+}
+var t0 = null;
+window.addEventListener('hashchange', function () { clearTimeout(t0); t0 = setTimeout(poser, 200); });
+(function attendre() { var app = document.getElementById('app'); if (!app) return setTimeout(attendre, 500);
+  new MutationObserver(function () { if (/^#\/(cockpit|tdb)/.test(location.hash || '')) { clearTimeout(t0); t0 = setTimeout(poser, 150); } }).observe(app, { childList: true }); })();
+window.EvoludProgramme = { compter: compter };
+})();
