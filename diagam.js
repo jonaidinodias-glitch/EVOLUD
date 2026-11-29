@@ -1326,3 +1326,96 @@ window.addEventListener('hashchange', planifier);
   new MutationObserver(function () { if (/logement|vte|visite/i.test(location.hash || '')) planifier(); }).observe(app, { childList: true, subtree: true }); planifier(); })();
 window.EvoludDossier = { html: html, imprimer: imprimer, justificatifs: justificatifs };
 })();
+
+/* Évolud – 💶 facturation du mois (à la VTS) (v1.0) · fait par Saïd OUFQIR
+ * Règle donnée par Saïd : un logement est facturé quand sa VTS est faite.
+ * Écran #/facturation (lien dans le Cockpit) : pour le mois choisi, les logements dont la VTS tombe dans le mois
+ * (faites et programmées), avec le montant de commande (finOf : mt + sa source), les pénalités imputables à date
+ * (finOf.pen) et le net. Calcul par paquets (l'écran reste fluide). Export Excel. Lecture seule.
+ */
+(function () {
+'use strict';
+if (window.__evFact) return; window.__evFact = 1;
+var fr = function (s) { return s ? String(s).slice(0, 10).split('-').reverse().join('/') : ''; };
+var e_ = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var eur = function (n) { return Math.round(+n || 0).toLocaleString('fr-FR') + ' €'; };
+var auj = function () { try { return today(); } catch (e) { return new Date().toISOString().slice(0, 10); } };
+var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+var nomMois = function (m) { var p = m.split('-'); return MOIS[+p[1] - 1] + ' ' + p[0]; };
+var decal = function (m, k) { var p = m.split('-').map(Number), d = new Date(p[0], p[1] - 1 + k, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+var annule = function (ug) { try { var X = window.EVO_XLD && EVO_XLD.D && EVO_XLD.D[ug]; if (X && /^annul/i.test(String(X[0] || ''))) return true; var l = log(ug) || {}; return /annul/i.test(String(l.statutApp || l.st || '')); } catch (e) { return false; } };
+var cache = { t: 0, L: null }, enCalcul = false, moisVu = null;
+
+function tousUgs() {
+  var s = {};
+  try { (SEED.logements || []).forEach(function (x) { s[x.ug] = 1; }); } catch (e) { }
+  try { Object.keys(DB.logements || {}).forEach(function (u) { s[u] = 1; }); } catch (e) { }
+  return Object.keys(s).filter(function (u) { try { return (typeof inCh !== 'function' || inCh(u)) && !annule(u); } catch (e) { return true; } });
+}
+function calculer(fini) {
+  if (enCalcul) return; enCalcul = true;
+  var U = tousUgs(), i = 0, L = [];
+  (function paquet() {
+    var fin = Math.min(i + 25, U.length);
+    for (; i < fin; i++) {
+      var ug = U[i];
+      try { var f = finOf(ug) || {}; if (!f.vts) continue; var l = log(ug) || {};
+        L.push({ ug: ug, a: l.a || '', v: l.v || '', vts: String(f.vts).slice(0, 10), mt: +f.mt || 0, src: f.src || '', pen: +f.pen || 0, att: +f.att || 0, s: f.s || l.s || '' });
+      } catch (e) { }
+    }
+    if (i < U.length) return setTimeout(paquet, 0);
+    cache = { t: Date.now(), L: L }; enCalcul = false; if (fini) fini();
+  })();
+}
+function lignesDuMois(m) { return (cache.L || []).filter(function (x) { return x.vts.slice(0, 7) === m; }).sort(function (a, b) { return a.vts.localeCompare(b.vts) || a.ug.localeCompare(b.ug); }); }
+function ecran() {
+  if (typeof ME === 'undefined' || !ME || (typeof can === 'function' && !can('conducteur', 'chef', 'direction'))) { try { go('#/home'); } catch (e) { } return; }
+  try { title('💶 Facturation'); } catch (e) { }
+  var m = moisVu || auj().slice(0, 7), app = document.getElementById('app');
+  if (!cache.L || Date.now() - cache.t > 300000) {
+    app.innerHTML = '<div class="card"><h3>💶 Facturation – ' + e_(nomMois(m)) + '</h3><div class="mut small">Calcul en cours sur tous les logements…</div></div>';
+    calculer(function () { if (/^#\/facturation/.test(location.hash)) ecran(); });
+    return;
+  }
+  var A = lignesDuMois(m), t = auj(), faites = A.filter(function (x) { return x.vts <= t; }), prog = A.filter(function (x) { return x.vts > t; });
+  var som = function (X, k) { return X.reduce(function (s, x) { return s + (x[k] || 0); }, 0); };
+  var tab = function (X, titre) {
+    if (!X.length) return '<div class="card"><h3>' + titre + '</h3><div class="mut small">Aucun logement.</div></div>';
+    return '<div class="card"><h3>' + titre + ' (' + X.length + ')</h3><div style="overflow:auto"><table class="t small"><tr><th>UG</th><th>Adresse</th><th>VTS</th><th>Sc.</th><th style="text-align:right">Commande</th><th style="text-align:right">Pénalités</th><th style="text-align:right">Net</th></tr>' +
+      X.map(function (x) { return '<tr><td><a href="#/logement/' + e_(x.ug) + '">' + e_(x.ug) + '</a></td><td>' + e_(x.a) + '</td><td>' + fr(x.vts) + '</td><td>' + e_(x.s) + '</td><td style="text-align:right;white-space:nowrap">' + eur(x.mt) + (/commande/.test(x.src) ? '' : '<div class="mut">' + e_(x.src) + '</div>') + '</td><td style="text-align:right;white-space:nowrap">' + (x.pen ? '<span style="color:#C00000">− ' + eur(x.pen) + '</span>' : '0 €') + '</td><td style="text-align:right;white-space:nowrap"><b>' + eur(x.mt - x.pen) + '</b></td></tr>'; }).join('') +
+      '<tr><td colspan="4"><b>Total</b></td><td style="text-align:right;white-space:nowrap"><b>' + eur(som(X, 'mt')) + '</b></td><td style="text-align:right;white-space:nowrap">− ' + eur(som(X, 'pen')) + '</td><td style="text-align:right;white-space:nowrap"><b>' + eur(som(X, 'mt') - som(X, 'pen')) + '</b></td></tr></table></div></div>';
+  };
+  var estim = A.filter(function (x) { return !/commande/.test(x.src); }).length;
+  app.innerHTML = '<div class="card"><div class="row" style="display:flex;align-items:center;gap:8px"><button class="btn sm sec" id="fcP">◀</button><h3 class="grow" style="margin:0;flex:1;text-align:center">💶 ' + e_(nomMois(m)) + '</h3><button class="btn sm sec" id="fcN">▶</button></div>' +
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">' +
+    '<div><div class="mut small">VTS faites – à facturer</div><div style="font-size:22px;font-weight:800">' + eur(som(faites, 'mt') - som(faites, 'pen')) + '</div><div class="mut small">' + faites.length + ' logement(s)</div></div>' +
+    '<div><div class="mut small">VTS programmées ce mois</div><div style="font-size:22px;font-weight:800">' + eur(som(prog, 'mt') - som(prog, 'pen')) + '</div><div class="mut small">' + prog.length + ' logement(s)</div></div></div>' +
+    '<div class="small mut" style="margin-top:8px">Règle : un logement est facturé à sa VTS. Montant = commande Gamma (ou estimation si la commande n\'est pas connue' + (estim ? ' : ' + estim + ' logement(s) estimé(s)' : '') + ') moins les pénalités imputables calculées à date.</div>' +
+    '<div class="row" style="margin-top:8px"><button class="btn sm" id="fcX">⬇️ Excel du mois</button></div></div>' +
+    tab(faites, '✅ VTS faites') + tab(prog, '📅 VTS programmées');
+  document.getElementById('fcP').onclick = function () { moisVu = decal(m, -1); ecran(); };
+  document.getElementById('fcN').onclick = function () { moisVu = decal(m, 1); ecran(); };
+  document.getElementById('fcX').onclick = function () {
+    var H = ['UG', 'Adresse', 'Ville', 'Date VTS', 'Statut', 'Scénario', 'Montant commande', 'Source du montant', 'Pénalités imputables', 'Net à facturer'];
+    var rows = A.map(function (x) { return [x.ug, x.a, x.v, fr(x.vts), x.vts <= t ? 'VTS faite' : 'VTS programmée', x.s, Math.round(x.mt), x.src, Math.round(x.pen), Math.round(x.mt - x.pen)]; });
+    rows.push(['TOTAL', '', '', '', '', '', Math.round(som(A, 'mt')), '', Math.round(som(A, 'pen')), Math.round(som(A, 'mt') - som(A, 'pen'))]);
+    var nom = 'Evolud_facturation_' + m + '.xlsx';
+    try { if (typeof xlsx === 'function' && typeof download === 'function') return download(xlsx([{ name: 'Facturation ' + m, rows: [H].concat(rows), widths: [9, 28, 18, 11, 15, 9, 14, 18, 14, 14] }]), nom); } catch (e) { }
+    var csv = [H].concat(rows).map(function (r) { return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(';'); }).join('\n');
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = nom.replace('.xlsx', '.csv'); document.body.appendChild(a); a.click(); a.remove();
+  };
+}
+function brancher() { try { if (typeof routes === 'undefined') return false; routes.facturation = ecran; return true; } catch (e) { return false; } }
+(function essai(n) { if (!brancher() && n < 40) setTimeout(function () { essai(n + 1); }, 250); })(0);
+// lien dans le Cockpit
+function lienCockpit() {
+  if (!/^#\/(cockpit|tdb)/.test(location.hash || '')) return;
+  var t = document.querySelector('#app .tdb'); if (!t || t.querySelector('#fcLien')) return;
+  t.insertAdjacentHTML('beforeend', '<a class="tdb-g" id="fcLien" href="#/facturation" style="display:block;text-decoration:none;color:inherit"><div class="tdb-l">Facturation à la VTS</div><div class="n" style="font-size:18px">💶 Ouvrir la facturation du mois</div></a>');
+}
+var t0 = null;
+window.addEventListener('hashchange', function () { clearTimeout(t0); t0 = setTimeout(lienCockpit, 200); });
+(function attendre() { var app = document.getElementById('app'); if (!app) return setTimeout(attendre, 500);
+  new MutationObserver(function () { if (/^#\/(cockpit|tdb)/.test(location.hash || '')) { clearTimeout(t0); t0 = setTimeout(lienCockpit, 150); } }).observe(app, { childList: true }); })();
+window.EvoludFacturation = { ecran: ecran, calculer: calculer, mois: lignesDuMois };
+})();
