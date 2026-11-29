@@ -960,3 +960,38 @@ function brancherTdb() { try { if (typeof routes === 'undefined') return false; 
 (window.EVX_READY || Promise.resolve()).then(function () { var n = 0; (function t() { if (brancherTdb()) { try { if (/^#\/(tdb|cockpit)/.test(location.hash) && typeof render === 'function') render(); } catch (e) { } return; } if (++n < 120) setTimeout(t, 500); })(); });
 window.EvoludCos = { donnees: donnees, texteRelance: texteRelance, textePoint: textePoint, chiffres: chiffres };
 })();
+
+/* Évolud – 📊 partage du planning Excel entre appareils (v1.0) · fait par Saïd OUFQIR
+ * La version en ligne n'envoyait plus le planning importé sur le PC, et les téléphones n'allaient plus le chercher.
+ * Même fonctionnement que la v6.22 : le PC (conducteur / chef / direction) découpe le planning en morceaux de 30 000 caractères
+ * dans params (xldD1…xldDn + xldMeta) ; chaque appareil recharge le planning du serveur s'il est plus récent que le sien.
+ */
+(function () {
+'use strict';
+if (window.__evXlPartage) return; window.__evXlPartage = 1;
+var XK = 'evo_xld_planning';
+var local = function () { try { return JSON.parse(localStorage.getItem(XK) || 'null'); } catch (e) { return null; } };
+var meta = function () { try { var m = DB.params && DB.params.xldMeta; return m && !m.deleted && m.v ? m.v : null; } catch (e) { return null; } };
+var peut = function () { try { return typeof ME !== 'undefined' && ME && typeof can === 'function' && can('conducteur', 'chef', 'direction'); } catch (e) { return false; } };
+var dit = function (m) { try { if (typeof toast === 'function') toast(m); } catch (e) { } };
+var applique = '';
+function envoyer() {
+  try { if (typeof DB === 'undefined' || typeof upsert !== 'function' || !peut()) return; var o = local(); if (!o || !o.X || !o.le) return; var m = meta();
+    if (m && String(m.le) >= String(o.le)) return;
+    var s = JSON.stringify({ X: o.X, nom: o.nom, le: o.le, par: o.par || ME.nom }), SZ = 30000, n = Math.ceil(s.length / SZ);
+    for (var i = 0; i < n; i++) upsert('params', { id: 'xldD' + (i + 1), v: s.slice(i * SZ, (i + 1) * SZ) }, true);
+    upsert('params', { id: 'xldMeta', v: { le: o.le, nom: o.nom, par: o.par || ME.nom, n: n } });
+    dit('📊 Planning Excel envoyé à tous les appareils'); } catch (e) { console.warn('planning envoi', e); }
+}
+function recevoir() {
+  try { if (typeof DB === 'undefined') return; var m = meta(); if (!m || !m.n) return; var o = local(); if (o && String(o.le) >= String(m.le)) return; if (applique === m.le) return;
+    var s = ''; for (var i = 1; i <= m.n; i++) { var p = DB.params['xldD' + i]; if (!p || p.deleted || typeof p.v !== 'string') return; s += p.v; }
+    var d = JSON.parse(s); if (!d.X || !d.X.R) return; applique = m.le;
+    if (window.EVO_XLD) Object.assign(window.EVO_XLD, d.X); window.__xldSrc = d;
+    try { localStorage.setItem(XK, JSON.stringify(d)); } catch (e) { console.warn('planning gardé en mémoire seulement', e); }
+    dit('📊 Planning Excel mis à jour : ' + (d.nom || '') + ' (importé par ' + (d.par || '?') + ')');
+    if (typeof render === 'function') setTimeout(render, 200); } catch (e) { console.warn('planning réception', e); }
+}
+(window.EVX_READY || Promise.resolve()).then(function () { setTimeout(function () { recevoir(); envoyer(); }, 3000); setInterval(function () { recevoir(); envoyer(); }, 8000); });
+window.EvoludPartage = { envoyer: envoyer, recevoir: recevoir };
+})();
