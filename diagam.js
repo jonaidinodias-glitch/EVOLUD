@@ -331,8 +331,9 @@ function complement(R, Tx) {
   if (T.portes) { const np = S.filter(s => s.fam === 'portemaco').length; if (np < 2) items.push(np ? 'Porte BS / porte d\'entrée (une seule porte sondée) + seuils' : 'Portes (entrée, BS) : joints et seuils'); else if (!has('seuil')) items.push('Seuils des portes'); }
   if (T.vmc && !has('vmc') && !has('toiture')) items.push('VMC : conduits existants et sortie en toiture');
   if (T.combles || T.rampants) { if (!has('pv')) items.push('Combles : pare-vapeur / isolant'); if (!has('plafond') && !has('plafond2')) items.push('Plafonds sous combles'); }
-  if (T.murFroid) { if (!has('mur')) items.push('Murs : aucun mur sondé (mur froid, trappes 30×30)'); else items.push('Murs de façade des trappes 30×30 : vérifier sur plan qu\'ils sont sondés'); }
-  else if (!has('mur')) items.push('Murs : aucun sondé (nécessaire si trappes 30×30)');
+  // v6.19 (fait par Saïd) : les trappes 30×30 ne sont citées que pour les logements concernés (T.trap, voir v6.js)
+  if (T.murFroid) { if (!has('mur')) items.push(T.trap ? 'Murs : aucun mur sondé (mur froid, trappes 30×30)' : 'Murs : aucun mur sondé (mur froid)'); else if (T.trap) items.push('Murs de façade des trappes 30×30 : vérifier sur plan qu\'ils sont sondés'); }
+  else if (!has('mur') && T.trap) items.push('Murs : aucun sondé (nécessaire si trappes 30×30)');
   // impacts des matériaux amiantés sur les travaux
   const P = S.filter(s => s.pos), fams = {}; P.forEach(s => { (fams[s.fam] = fams[s.fam] || []).push(s.k); });
   Object.keys(fams).forEach(f => {
@@ -461,6 +462,7 @@ function travauxActuels(ug, r) {
   if (sc && M[sc]) { var T2 = C.travauxTexte(M[sc], sc); if (T) Object.keys(T2).forEach(function (k) { T[k] = T[k] || T2[k]; }); else T = T2; src = (src ? src + ' + ' : '') + 'scénario validé ' + sc; }
   else if (sc && (+sc === 13 || +sc === 14) && T) { T.murFroid = true; }
   if (!T) { T = C.travauxTexte((r && r.desc) || '', (r && r.scen) || ''); src = 'travaux écrits dans le diag'; }
+  try { T.trap = typeof window.EV_TRAP30 === 'function' ? !!window.EV_TRAP30(ug) : false; } catch (e) { T.trap = false; }   // v6.19
   return { T: T, src: src, sc: sc };
 }
 function analyseActuelle(ug, r) { var w = travauxActuels(ug, r), a = C.reanalyser(r, w.T); return { items: a.items, impacts: a.impacts, compl: a.besoin, src: w.src, sc: w.sc, change: !!(w.sc && r.scen && String(w.sc) !== String(r.scen)), T: w.T }; }
