@@ -1597,3 +1597,308 @@ window.addEventListener('hashchange', function () { clearTimeout(t0); t0 = setTi
   new MutationObserver(function () { if (/^#\/(cockpit|tdb)/.test(location.hash || '')) { clearTimeout(t0); t0 = setTimeout(lienCockpit, 250); } }).observe(app, { childList: true }); })();
 window.EvoludGain = { lignes: lignes, ecran: ecran };
 })();
+
+/* Évolud – 🔬 analyse amiante TÂCHE PAR TÂCHE + 📤 diags complémentaires du jour (v1.0) · fait par Saïd OUFQIR
+ * Demande de Saïd : « dès que la VTE est faite, analyse le diag amiante pour CHAQUE tâche : est-ce qu'on a bien un diag
+ * à l'endroit où on intervient (ex. bloc porte / isolant bas / cave : a-t-on un diag des murs à cet endroit ?) ;
+ * un bouton dans chaque VTE avec l'analyse ; un bouton qui extrait l'analyse en fin de journée pour l'envoyer au client ».
+ * 1) Carte « ☢️ Diag amiante » (en haut de chaque VTE et dans la fiche logement) : ligne de synthèse + bouton
+ *    « 🔬 Analyse par tâche ». Pour chaque tâche du logement, les zones qu'elle touche et, pour chaque zone :
+ *      ✔ diagnostiquée sans amiante · ☣️ amiante présent (mode opératoire) · 🔴 non diagnostiquée → diag complémentaire
+ *      · 🟠 à vérifier · ⚪ tâche sans règle (à me signaler).
+ * 2) Dès qu'une VTE est faite (date de VTE ≤ aujourd'hui, 7 derniers jours), l'analyse est faite toute seule et gardée
+ *    dans la fiche du logement (log.dgt : date de la 1re analyse, résultat) ; refaite si les tâches ou le diag changent.
+ * 3) Bouton « 📤 Diags complémentaires du jour » (accueil + page ☢️ Diags amiante + carte diag) : pour une date de VTE,
+ *    Excel (demandes au client + analyse complète), PDF à envoyer au client, texte du mail à copier.
+ * Lit les sondages du résumé du diag (r.S) rangés par le module ☢️ : aucune fonction d'origine n'est modifiée.
+ */
+(function () {
+'use strict';
+if (window.__evDgt) return; window.__evDgt = 1;
+var C = window.EvoludDiagCore; if (!C) return;
+var NOMP = C.NOMP || {}, NOMF = C.NOMF || {};
+var nrm = function (s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); };
+var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var Q = function (s, r) { return (r || document).querySelector(s); };
+var iso = function (d) { var x = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return x.toISOString().slice(0, 10); };
+var auj = function () { try { if (typeof today === 'function') return today(); } catch (e) { } return iso(new Date()); };
+var moins = function (j, n) { var d = new Date(j + 'T12:00:00'); d.setDate(d.getDate() - n); return iso(d); };
+var fr = function (s) { return s ? String(s).slice(0, 10).split('-').reverse().join('/') : ''; };
+var dit = function (m, ms) { try { if (typeof toast === 'function') return toast(m, ms); } catch (e) { } console.log(m); };
+var hasApp = function () { try { return typeof log === 'function' && typeof setLog === 'function'; } catch (e) { return false; } };
+var peut = function () { try { return typeof ME !== 'undefined' && ME && typeof can === 'function' && can('conducteur', 'chef', 'direction'); } catch (e) { return false; } };
+var resOf = function (ug) { try { return window.EvoludDiag && window.EvoludDiag.resOf ? window.EvoludDiag.resOf(ug) : null; } catch (e) { return null; } };
+var annule = function (ug) { try { var X = window.EVO_XLD || {}; return (X.A || []).indexOf(String(ug)) >= 0 || /^annul/i.test(((X.D || {})[ug] || [])[0] || ''); } catch (e) { return false; } };
+var dansCh = function (ug) { try { return typeof inCh === 'function' ? inCh(ug) : true; } catch (e) { return true; } };
+
+/* ---------- 1. règles : ce que chaque tâche touche ---------- */
+var BP = ['ENT', 'SEJ', 'DGT', 'DGT2', 'CH1', 'CH2', 'CH3', 'ESC1', 'PAL', 'COMB'], BS = ['CUI', 'SDB', 'WC'];
+var PLAF = ['plafond', 'plafond2'], HUM = ['CUI', 'SDB', 'WC'], ESC = ['ESC1', 'PAL'], CAVE = ['CAVE', 'ESC0', 'GAR'];
+var PORTE = ['portemaco', 'jointMaco'];
+function cote(n) { var bp = /\bbp\b/.test(n), bs = /\bbs\b/.test(n); return bp && !bs ? 'BP' : bs && !bp ? 'BS' : ''; }
+function pcsCote(c) { return c === 'BP' ? BP : c === 'BS' ? BS : BP.concat(BS); }
+function P(lib, fams, pcs, niv, ext) { return { lib: lib, fams: fams, pcs: pcs || null, niv: niv || 'req', ext: !!ext }; }
+var FEN = function () { return [P('Mastic de vitrage et joints d\'ouvrant des fenêtres', ['mastic', 'jointDO']), P('Joints entre dormant et maçonnerie', ['jointMaco']),
+  P('Appuis, allèges, impostes', ['appui', 'allege', 'imposte']), P('Linteaux', ['linteau'], null, 'conseil')]; };
+/* [motif sur le nom de la tâche, zones touchées] : la 1re règle qui correspond s'applique (l'ordre compte) */
+var REGLES = [
+  [/30\s*x\s*30|trappe.{0,20}(visite|mur|isolation|controle)/, function (n) { var c = cote(n); return [P('Mur de façade où la trappe 30×30 est ouverte' + (c ? ' (' + c + ')' : '') + ' (enduit, doublage, colle)', ['mur'], pcsCote(c), 'req', true)]; }],
+  [/trappe/, function (n) { var c = cote(n); return [P('Plafond où la trappe est créée' + (c ? ' (' + c + ')' : ''), PLAF, pcsCote(c)), P('Combles : pare-vapeur / isolant en place', ['pv'])]; }],
+  [/souffl|insuffl|flocon/, function (n) { var c = cote(n); return [P('Combles' + (c ? ' ' + c : '') + ' : pare-vapeur / isolant en place', ['pv']), P('Plafonds sous les combles' + (c ? ' ' + c : ''), PLAF, pcsCote(c))]; }],
+  [/rampant.{0,25}escalier|escalier.{0,25}rampant/, function () { return [P('Rampant / plafond de la cage d\'escalier', PLAF.concat(['mur']), ESC), P('Murs de la cage d\'escalier', ['mur'], ESC, 'conseil')]; }],
+  [/rampant/, function () { return [P('Rampants sous combles (plafond)', PLAF, ['COMB', 'CH1', 'CH2', 'CH3', 'PAL']), P('Combles : pare-vapeur / isolant', ['pv'])]; }],
+  [/plafond.{0,12}(sdb|salle de bain|salle d.eau)|(sdb|salle de bain|salle d.eau).{0,12}plafond/, function () { return [P('Plafond de la SDB (1re et 2e couche)', PLAF, ['SDB'])]; }],
+  [/plafond/, function (n) { var c = cote(n); return [P('Plafonds' + (c ? ' ' + c : '') + ' (1re et 2e couche)', PLAF, pcsCote(c))]; }],
+  [/debarras/, function () { return [P('Combles / débarras : pare-vapeur, isolant', ['pv']), P('Plafond sous le débarras', PLAF, ['COMB', 'PAL', 'CH1', 'CH2', 'CH3'], 'conseil')]; }],
+  [/degagement/, function () { return [P('Plafond du dégagement', PLAF, ['DGT', 'DGT2'])]; }],
+  [/mur.{0,3}froid|doublage/, function () { return [P('Murs à doubler (enduit, peinture, plâtre)', ['mur']), P('Tresses des radiateurs (dépose des radiateurs)', ['tresse'], null, 'conseil'), P('Colle des plinthes', ['plinthe'], null, 'conseil')]; }],
+  [/isolant bas|plancher bas|\bcave\b|sous.?sol/, function () { return [P('Murs de la cave / de l\'accès cave', ['mur'], CAVE), P('Plafond de la cave (sous-face du plancher bas, isolant)', PLAF.concat(['pv']), CAVE), P('Bloc porte de cave (joints, huisserie, seuil)', PORTE.concat(['seuil']), CAVE)]; }],
+  [/plancher|parquet|revetement de sol|\bsol\b/, function () { return [P('Revêtements de sol (dalles, colle, parquet)', ['solsouple', 'carrelage', 'bois']), P('Colle des plinthes', ['plinthe'], null, 'conseil')]; }],
+  [/bouchement|rebouch/, function () { return [P('Murs des grilles de ventilation à reboucher', ['mur'], HUM.concat(['SEJ', 'CH1', 'CH2', 'CH3']))]; }],
+  [/\bvmc\b|\bvmr\b|ventil|extracteur|bouche/, function () { return [P('Conduits de ventilation existants', ['vmc']), P('Plafonds des pièces humides (bouches)', PLAF, HUM), P('Sortie en toiture', ['toiture'], null, 'conseil')]; }],
+  [/detalonn/, function () { return [P('Portes intérieures (bas de porte, huisserie)', ['portemaco', 'bois'], null, 'conseil')]; }],
+  [/porte.?fenetre/, function () { return FEN().concat([P('Seuil de la porte-fenêtre', ['seuil'])]); }],
+  [/porte bs|porte de service|porte arriere|porte (de |sur )?cour/, function () { return [P('Porte BS : joints dormant / maçonnerie', PORTE, BS), P('Seuil de la porte BS', ['seuil'], BS)]; }],
+  [/\bpe\b|porte d.?entree/, function () { return [P('Porte d\'entrée : joints dormant / maçonnerie', PORTE, ['ENT', 'SEJ', 'DGT']), P('Seuil de la porte d\'entrée', ['seuil'], ['ENT', 'SEJ', 'DGT'])]; }],
+  [/bloc.?porte|porte/, function () { return [P('Bloc porte : joints dormant / maçonnerie', PORTE), P('Seuil', ['seuil'], null, 'conseil')]; }],
+  [/velux|fenetre de toit|tabatiere/, function () { return [P('Couverture autour du Velux', ['toiture']), P('Plafond / rampant sous combles', PLAF.concat(['pv']), ['COMB', 'CH1', 'CH2', 'CH3', 'PAL'])]; }],
+  [/mext|menuiser|fenetre|chassis|baie|volet/, FEN],
+  [/plomberie|evier|lavabo|baignoire|douche|sanitaire/, function () { return [P('Faïence, carrelage et murs autour des sanitaires', ['faience', 'carrelage', 'mur'], HUM, 'conseil')]; }],
+  [/main courante|garde.?corps|escalier/, function () { return [P('Murs de l\'escalier / du palier (fixations)', ['mur'], ESC, 'conseil')]; }]
+];
+function regle(nom) { var n = nrm(nom); for (var i = 0; i < REGLES.length; i++) if (REGLES[i][0].test(n)) return REGLES[i][1](n); return null; }
+
+/* ---------- 2. une zone : est-elle dans le diag ? ---------- */
+function ou(L) { var v = {}, o = []; L.forEach(function (s) { var t = (NOMF[s.fam] || s.fam) + ' – ' + (NOMP[s.k] || s.k) + (s.z ? ' (' + s.z + ')' : ''); if (!v[t]) { v[t] = 1; o.push(t); } }); return o.slice(0, 6).join(' ; ') + (o.length > 6 ? ' ; +' + (o.length - 6) : ''); }
+function evaluer(pt, S) {
+  var M = S.filter(function (s) { return pt.fams.indexOf(s.fam) >= 0 && (!pt.pcs || pt.pcs.indexOf(s.k) >= 0); }), ext = false;
+  if (!M.length && pt.ext) { M = S.filter(function (s) { return pt.fams.indexOf(s.fam) >= 0 && s.k === 'EXT'; }); ext = M.length > 0; }
+  var pos = M.filter(function (s) { return s.pos; });
+  if (pos.length) return { st: 'AM', txt: 'Amiante présent : ' + ou(pos) + ' → mode opératoire (intervention SS4 ou retrait SS3) avant travaux' };
+  if (M.length && !ext) return { st: 'OK', txt: 'Diagnostiqué, sans amiante : ' + ou(M) };
+  if (ext) return { st: 'VERIF', txt: 'Sondé seulement côté façade extérieure (' + ou(M) + ') : vérifier sur plan que ce mur est bien celui de la trappe' };
+  return pt.niv === 'req' ? { st: 'NON', txt: 'Aucun sondage à cet endroit dans le diag → diag complémentaire à demander' } : { st: 'VERIF', txt: 'Aucun sondage à cet endroit : à vérifier sur place' };
+}
+var RANG = { NON: 4, AM: 3, VERIF: 2, OK: 1, REGLE: 0 };
+var LIB = { NON: '🔴 Non diagnostiqué', AM: '☣️ Amiante', VERIF: '🟠 À vérifier', OK: '✔ Couvert', REGLE: '⚪ Sans règle' };
+var COUL = { NON: ['#C00000', '#fbe0e0'], AM: ['#8e2a2a', '#f6d5d5'], VERIF: ['#7a5b00', '#fff3c4'], OK: ['#1b5e20', '#dff3e0'], REGLE: ['#555', '#eceff3'] };
+
+/* ---------- 3. tâches du logement et analyse complète ---------- */
+function tachesLog(ug) {
+  var N = {}, ordre = [];
+  var ajoute = function (nom, n) { var k = String(nom || '').trim(); if (!k) return; if (!N[k]) { N[k] = { nom: k, n: 0 }; ordre.push(k); } N[k].n += n; };
+  try { if (typeof tachesOf === 'function') (tachesOf(ug) || []).forEach(function (t) { if (t && !t.deleted && t.prest) ajoute(t.prest, 1); }); } catch (e) { }
+  try { var v = typeof vteOf === 'function' ? vteOf(ug) : null; if (v && v.prest) Object.keys(v.prest).forEach(function (k) { var x = v.prest[k]; if (!x || /^(np|non|annul|false|0$)/i.test(String(x)) || N[k]) return; ajoute(k, +x > 0 ? +x : 1); }); } catch (e) { }
+  return ordre.map(function (k) { return N[k]; });
+}
+function vteDe(ug) { try { var v = typeof vteOf === 'function' ? vteOf(ug) : null; return v && !v.deleted ? v : null; } catch (e) { return null; } }
+function info(ug) { var l = {}; try { l = (typeof log === 'function' ? log(ug) : null) || {}; } catch (e) { } return { a: l.a || '', v: l.v || '', s: l.s || l.sc || '' }; }
+function sondages(r) { return ((r && r.S) || []).map(function (x) { return { z: x[0], k: x[1], fam: x[2], m: x[3], pos: !!x[4] }; }); }
+/* analyse pure (testable) : noms de tâches + résumé du diag */
+function analyserTaches(T, r) {
+  var out = { taches: [], nb: { NON: 0, AM: 0, VERIF: 0, OK: 0, REGLE: 0 }, global: [], manque: !r, vieux: false };
+  if (!r) return out;
+  var S = sondages(r); out.vieux = !S.length;
+  T.forEach(function (t) {
+    var pts = regle(t.nom), L = !pts ? [] : pts.map(function (pt) { var ev = S.length ? evaluer(pt, S) : { st: 'VERIF', txt: 'Détail des sondages absent (ancienne analyse) : réimporte le PDF du diag' }; return { lib: pt.lib, st: ev.st, txt: ev.txt }; });
+    var st = L.length ? L.reduce(function (a, p) { return RANG[p.st] > RANG[a] ? p.st : a; }, 'OK') : 'REGLE';
+    out.nb[st]++; out.taches.push({ nom: t.nom, n: t.n, st: st, pts: L });
+  });
+  try { if (S.length && T.length) { var g = C.reanalyser(r, C.travauxTaches(T.map(function (t) { return t.nom; }))); out.global = (g.items || []).filter(function (x) { return /^(Fenêtres non sondées|Appui de fenêtre :)/.test(x); }); } } catch (e) { }
+  out.nbNon = out.taches.reduce(function (s, t) { return s + t.pts.filter(function (p) { return p.st === 'NON'; }).length; }, 0) + out.global.length;
+  return out;
+}
+function analyse(ug) {
+  var r = resOf(ug), T = tachesLog(ug), a = analyserTaches(T, r), i = info(ug), v = vteDe(ug);
+  a.ug = String(ug); a.a = i.a; a.v = i.v; a.s = i.s; a.vte = v && v.date ? String(v.date).slice(0, 10) : ''; a.diag = r ? (r.date || '') : ''; a.am = r ? r.am : ''; a.vide = !T.length;
+  return a;
+}
+
+/* ---------- 4. dès que la VTE est faite : analyse gardée dans la fiche du logement ---------- */
+function sig(a) { return a.manque ? 'manque' : a.taches.map(function (t) { return t.nom + ':' + t.pts.map(function (p) { return p.st; }).join(''); }).join('|') + '#' + a.global.length + '#' + a.diag; }
+var enCours = false;
+function memoriser() {
+  if (enCours || !hasApp() || !peut()) return; enCours = true;
+  try {
+    var td = auj(), d7 = moins(td, 7), V = []; try { V = Object.values((typeof DB !== 'undefined' && DB.vtes) || {}); } catch (e) { }
+    var vu = {}, nouv = [];
+    V.forEach(function (v) {
+      if (!v || v.deleted || !v.ug || vu[v.ug]) return; var d = String(v.date || '').slice(0, 10); if (!d || d > td || d < d7) return; vu[v.ug] = 1;
+      if (annule(v.ug) || !dansCh(v.ug)) return;
+      var a = analyse(v.ug); if (a.vide) return; var s = sig(a), l = log(v.ug) || {}, o = l.dgt || {};
+      if (o.sig === s) return;
+      setLog(v.ug, { dgt: { sig: s, at0: o.at0 || Date.now(), at: Date.now(), vte: a.vte, non: a.nbNon, am: a.nb.AM, manque: a.manque, L: a.taches.map(function (t) { return [t.nom, t.st]; }) } });
+      if (a.manque || a.nbNon) nouv.push(v.ug + (a.manque ? ' (diag manquant)' : ' (' + a.nbNon + ' zone' + (a.nbNon > 1 ? 's' : '') + ')'));
+    });
+    if (nouv.length) dit('☢️ Diag complémentaire à demander : UG ' + nouv.slice(0, 4).join(', ') + (nouv.length > 4 ? ' et ' + (nouv.length - 4) + ' autre(s)' : ''), 6000);
+  } catch (e) { console.warn('analyse par tâche', e); }
+  finally { enCours = false; }
+}
+
+/* ---------- 5. panneau dans la carte « ☢️ Diag amiante » ---------- */
+var pill = function (st, t) { var c = COUL[st] || COUL.REGLE; return '<span class="pill" style="background:' + c[1] + ';color:' + c[0] + ';white-space:nowrap">' + (t || LIB[st]) + '</span>'; };
+function synthese(a) {
+  if (a.manque) return '<b>🔬 Analyse par tâche :</b> impossible, aucun diag analysé pour ce logement.';
+  if (a.vide) return '<b>🔬 Analyse par tâche :</b> aucune tâche pour l\'instant (elle se fait dès que les tâches de la VTE sont créées).';
+  return '<b>🔬 Analyse par tâche :</b> ' + a.taches.length + ' tâche(s) · ' + (a.nbNon ? '<b style="color:#C00000">' + a.nbNon + ' zone(s) à faire diagnostiquer</b>' : 'aucune zone à compléter') + (a.nb.AM ? ' · <b style="color:#8e2a2a">' + a.nb.AM + ' tâche(s) touchant de l\'amiante</b>' : '') + (a.nb.REGLE ? ' · ' + a.nb.REGLE + ' sans règle' : '');
+}
+function detail(a) {
+  if (a.manque || a.vide) return '';
+  var h = a.vieux ? '<div class="small" style="padding:6px 8px;border-radius:8px;background:#fff3c4;color:#7a5b00;margin-bottom:6px">⚠️ Cette analyse du diag est ancienne (pas de détail des sondages) : réimporte le PDF pour une analyse par tâche fiable.</div>' : '';
+  h += a.taches.map(function (t) {
+    return '<div style="border-top:1px solid var(--line,#e3e7ee);padding:6px 0"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><b style="flex:1">' + E(t.nom) + (t.n > 1 ? ' ×' + t.n : '') + '</b>' + pill(t.st) + '</div>' +
+      (t.pts.length ? '<ul style="margin:4px 0 0 18px;padding:0">' + t.pts.map(function (p) { return '<li class="small"><b>' + E(p.lib) + '</b> : ' + pill(p.st) + ' ' + E(p.txt) + '</li>'; }).join('') + '</ul>'
+        : '<div class="small mut">Pas encore de règle pour cette tâche : dis à Saïd ce qu\'elle touche (murs, plafond, sol, menuiserie…).</div>') + '</div>';
+  }).join('');
+  if (a.global.length) h += '<div style="border-top:1px solid var(--line,#e3e7ee);padding:6px 0"><b>Contrôle pièce par pièce</b><ul style="margin:4px 0 0 18px;padding:0">' + a.global.map(function (x) { return '<li class="small">' + pill('NON') + ' ' + E(x) + '</li>'; }).join('') + '</ul></div>';
+  var o = {}; try { o = (log(a.ug) || {}).dgt || {}; } catch (e) { }
+  if (o.at0) h += '<div class="small mut" style="margin-top:4px">1re analyse après VTE : ' + new Date(o.at0).toLocaleString('fr-FR') + (o.at && o.at !== o.at0 ? ' · mise à jour : ' + new Date(o.at).toLocaleString('fr-FR') : '') + '</div>';
+  return h;
+}
+var ouvert = {};
+var ugDuHash = function () { var m = String(location.hash).match(/(?:^|[^\d])(\d{5,7})(?:[^\d]|$)/); return m ? m[1] : ''; };
+function brancherCarte() {
+  var c = document.getElementById('dgaC'); if (!c || c.querySelector('#dgtS')) return;
+  var ug = ugDuHash(); if (!ug) return;
+  var a = analyse(ug), zone = c.querySelector('[data-dga="msg"]') || null;
+  var h = '<div id="dgtS" class="small" style="margin-top:8px;padding:8px;border-radius:8px;background:' + (a.nbNon || a.manque ? '#fde9d7' : '#f5f8fc') + '">' + synthese(a) +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' + (a.manque || a.vide ? '' : '<button type="button" class="btn sm" id="dgtB">' + (ouvert[ug] ? '▲ Masquer l\'analyse' : '🔬 Analyse par tâche') + '</button>') +
+    '<button type="button" class="btn sm sec" id="dgtJ">📤 Diags complémentaires du jour</button></div><div id="dgtD" style="margin-top:6px;display:' + (ouvert[ug] ? 'block' : 'none') + '">' + detail(a) + '</div><div id="dgtX"></div></div>';
+  if (zone) zone.insertAdjacentHTML('beforebegin', h); else c.insertAdjacentHTML('beforeend', h);
+  var b = document.getElementById('dgtB'); if (b) b.onclick = function () { ouvert[ug] = !ouvert[ug]; var d = document.getElementById('dgtD'); d.style.display = ouvert[ug] ? 'block' : 'none'; b.textContent = ouvert[ug] ? '▲ Masquer l\'analyse' : '🔬 Analyse par tâche'; };
+  document.getElementById('dgtJ').onclick = function () { formExport(document.getElementById('dgtX'), (vteDe(ug) || {}).date); };
+}
+
+/* ---------- 6. extraction de fin de journée ---------- */
+function logementsDuJour(j) {
+  var V = []; try { V = Object.values((typeof DB !== 'undefined' && DB.vtes) || {}); } catch (e) { }
+  var vu = {}, U = [];
+  V.forEach(function (v) { if (!v || v.deleted || !v.ug || vu[v.ug]) return; if (String(v.date || '').slice(0, 10) !== j) return; vu[v.ug] = 1; if (annule(v.ug) || !dansCh(v.ug)) return; U.push(String(v.ug)); });
+  return U.sort().map(analyse);
+}
+function demandes(A) {   // lignes à envoyer au client : zones non diagnostiquées (+ diag manquant)
+  var R = [];
+  A.forEach(function (a) {
+    if (a.manque) { R.push({ a: a, t: 'tous travaux', z: 'Repérage amiante avant travaux complet', m: 'Aucun diag amiante pour ce logement' }); return; }
+    a.taches.forEach(function (t) { t.pts.forEach(function (p) { if (p.st === 'NON') R.push({ a: a, t: t.nom + (t.n > 1 ? ' ×' + t.n : ''), z: p.lib, m: 'Zone non sondée dans le repérage du ' + (a.diag || '?') }); }); });
+    a.global.forEach(function (x) { R.push({ a: a, t: 'Menuiseries', z: x, m: 'Pièce non sondée dans le repérage du ' + (a.diag || '?') }); });
+  });
+  return R;
+}
+/* Excel sans bibliothèque (même principe que l'export du module ☢️) */
+var crcT = (function () { var t = []; for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc(u) { var c = 0xFFFFFFFF; for (var i = 0; i < u.length; i++) c = crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zip(files) {
+  var enc = new TextEncoder(), parts = [], cd = [], off = 0, le = function (v, n) { var a = []; for (var i = 0; i < n; i++) { a.push(v & 255); v >>>= 8; } return a; };
+  files.forEach(function (f) { var nm = enc.encode(f[0]), d = enc.encode(f[1]), c = crc(d);
+    var h = [].concat(le(0x04034b50, 4), le(20, 2), le(0x0800, 2), le(0, 2), le(0, 4), le(c, 4), le(d.length, 4), le(d.length, 4), le(nm.length, 2), le(0, 2));
+    parts.push(new Uint8Array(h), nm, d);
+    cd.push(new Uint8Array([].concat(le(0x02014b50, 4), le(20, 2), le(20, 2), le(0x0800, 2), le(0, 2), le(0, 4), le(c, 4), le(d.length, 4), le(d.length, 4), le(nm.length, 2), le(0, 2), le(0, 2), le(0, 2), le(0, 2), le(0, 4), le(off, 4))), nm);
+    off += h.length + nm.length + d.length; });
+  var cdl = cd.reduce(function (t, x) { return t + x.length; }, 0);
+  return new Blob(parts.concat(cd, [new Uint8Array([].concat(le(0x06054b50, 4), le(0, 2), le(0, 2), le(files.length, 2), le(files.length, 2), le(cdl, 4), le(off, 4), le(0, 2)))]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+var X = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ''); };
+function colLet(n) { var s = ''; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+function feuille(rows, w) {
+  var x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>' + w.map(function (v, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + v + '" customWidth="1"/>'; }).join('') + '</cols><sheetData>';
+  rows.forEach(function (r, ri) { x += '<row r="' + (ri + 1) + '">'; r.forEach(function (v, ci) { if (v === '' || v == null) return; var ref = colLet(ci + 1) + (ri + 1), st = ri === 0 ? ' s="1"' : ' s="2"';
+    x += typeof v === 'number' && isFinite(v) ? '<c r="' + ref + '"' + st + '><v>' + v + '</v></c>' : '<c r="' + ref + '" t="inlineStr"' + st + '><is><t xml:space="preserve">' + X(v) + '</t></is></c>'; }); x += '</row>'; });
+  return x + '</sheetData></worksheet>';
+}
+function classeur(S) {
+  var ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + S.map(function (s, i) { return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'; }).join('') + '</Types>';
+  var wb = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + S.map(function (s, i) { return '<sheet name="' + X(s[0]) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + '</sheets></workbook>';
+  var wbr = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + S.map(function (s, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') + '<Relationship Id="rIdS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
+  var sty = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF23355F"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf></cellXfs></styleSheet>';
+  var rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>';
+  return zip([['[Content_Types].xml', ct], ['_rels/.rels', rels], ['xl/workbook.xml', wb], ['xl/_rels/workbook.xml.rels', wbr], ['xl/styles.xml', sty]].concat(S.map(function (s, i) { return ['xl/worksheets/sheet' + (i + 1) + '.xml', feuille(s[1], s[2])]; })));
+}
+function lignesExcel(A, j) {
+  var D = [['Date VTE', 'UG', 'Adresse', 'Ville', 'Scénario', 'Tâche prévue', 'Zone à diagnostiquer', 'Motif']];
+  demandes(A).forEach(function (x) { D.push([fr(j), +x.a.ug || x.a.ug, x.a.a, x.a.v, x.a.s ? (+x.a.s || x.a.s) : '', x.t, x.z, x.m]); });
+  var T = [['Date VTE', 'UG', 'Adresse', 'Repérage du', 'Tâche', 'Quantité', 'Zone touchée', 'Résultat', 'Détail']];
+  A.forEach(function (a) {
+    if (a.manque) { T.push([fr(j), +a.ug || a.ug, a.a, '', '(toutes)', '', '', 'DIAG MANQUANT', 'Aucun diag amiante analysé pour ce logement']); return; }
+    if (a.vide) { T.push([fr(j), +a.ug || a.ug, a.a, a.diag, '(aucune tâche)', '', '', '', 'Tâches pas encore créées']); return; }
+    a.taches.forEach(function (t) { if (!t.pts.length) T.push([fr(j), +a.ug || a.ug, a.a, a.diag, t.nom, t.n, '', 'SANS RÈGLE', 'Tâche sans règle d\'analyse']);
+      t.pts.forEach(function (p) { T.push([fr(j), +a.ug || a.ug, a.a, a.diag, t.nom, t.n, p.lib, LIB[p.st].replace(/^\S+\s/, ''), p.txt]); }); });
+    a.global.forEach(function (x) { T.push([fr(j), +a.ug || a.ug, a.a, a.diag, 'Contrôle pièce par pièce', '', x, 'Non diagnostiqué', 'Pièce non sondée']); });
+  });
+  return { D: D, T: T };
+}
+function excel(A, j) {
+  var o = lignesExcel(A, j), b = classeur([['Demandes diag compl', o.D, [11, 9, 28, 18, 9, 24, 50, 34]], ['Analyse complète', o.T, [11, 9, 28, 11, 24, 9, 44, 16, 70]]]);
+  var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'Diags_complementaires_VTE_' + j + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+}
+function signature() { try { return (typeof ME !== 'undefined' && ME && ME.nom) || ''; } catch (e) { return ''; } }
+function pdf(A, j) {
+  var R = demandes(A), G = {}; R.forEach(function (x) { (G[x.a.ug] = G[x.a.ug] || { a: x.a, L: [] }).L.push(x); });
+  var ok = A.filter(function (a) { return !G[a.ug] && !a.vide; });
+  var css = 'body{font:12px/1.45 -apple-system,Segoe UI,Arial,sans-serif;color:#1d2733;margin:24px}h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:16px 0 6px;color:#1f3a5f;border-bottom:2px solid #1f3a5f;padding-bottom:3px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #c9d1dc;padding:5px 6px;text-align:left;vertical-align:top}th{background:#eef1f5}.mut{color:#66717f}@page{margin:14mm}';
+  var h = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Diags complémentaires – VTE du ' + fr(j) + '</title><style>' + css + '</style></head><body>' +
+    '<h1>Demande de diagnostics amiante complémentaires</h1><div class="mut">VTE du ' + fr(j) + ' · établi le ' + fr(auj()) + (signature() ? ' par ' + E(signature()) : '') + ' – Bouygues Bâtiment Nord-Est</div>' +
+    '<p>Après analyse des rapports de repérage amiante au regard des travaux relevés en VTE, les zones ci-dessous ne sont pas couvertes par le repérage existant. Merci de faire réaliser les sondages complémentaires avant le démarrage des travaux.</p>' +
+    (Object.keys(G).length ? Object.keys(G).sort().map(function (ug) { var g = G[ug], a = g.a;
+      return '<h2>UG ' + E(ug) + ' – ' + E(a.a) + (a.v ? ', ' + E(a.v) : '') + '</h2><div class="mut">' + (a.s ? 'Scénario ' + E(a.s) + ' · ' : '') + (a.manque ? 'aucun repérage disponible' : 'repérage du ' + E(a.diag || '?')) + '</div>' +
+        '<table style="margin-top:6px"><tr><th style="width:28%">Travaux prévus</th><th>Zone à diagnostiquer</th></tr>' + g.L.map(function (x) { return '<tr><td>' + E(x.t) + '</td><td>' + E(x.z) + '</td></tr>'; }).join('') + '</table>'; }).join('')
+      : '<p><b>Aucun diagnostic complémentaire nécessaire pour les VTE de ce jour.</b></p>') +
+    (ok.length ? '<h2>Logements visités ce jour sans complément nécessaire</h2><div>' + ok.map(function (a) { return 'UG ' + E(a.ug) + (a.a ? ' – ' + E(a.a) : ''); }).join(' · ') + '</div>' : '') +
+    '<div class="mut" style="margin-top:22px">Analyse générée par Évolud Chantier d\'après les rapports de repérage amiante – fait par Saïd OUFQIR.</div></body></html>';
+  var f = document.getElementById('dgtFrame'); if (f) f.remove();
+  f = document.createElement('iframe'); f.id = 'dgtFrame'; f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden'; document.body.appendChild(f);
+  var d = f.contentWindow.document; d.open(); d.write(h); d.close();
+  setTimeout(function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { var w = window.open('', '_blank'); if (w) { w.document.write(h); w.document.close(); w.print(); } } }, 300);
+}
+function texteMail(A, j) {
+  var R = demandes(A), G = {}; R.forEach(function (x) { (G[x.a.ug] = G[x.a.ug] || { a: x.a, L: [] }).L.push(x); });
+  if (!R.length) return 'Bonjour,\n\nAprès analyse des repérages amiante, aucun diagnostic complémentaire n\'est nécessaire pour les VTE du ' + fr(j) + '.\n\nCordialement,\n' + signature();
+  return 'Bonjour,\n\nAprès analyse des repérages amiante au regard des travaux relevés lors des VTE du ' + fr(j) + ', merci de faire réaliser les diagnostics complémentaires suivants :\n\n' +
+    Object.keys(G).sort().map(function (ug) { var g = G[ug]; return 'UG ' + ug + (g.a.a ? ' – ' + g.a.a : '') + (g.a.v ? ', ' + g.a.v : '') + '\n' + g.L.map(function (x) { return '  - ' + x.z + ' (' + x.t + ')'; }).join('\n'); }).join('\n\n') +
+    '\n\nCes diagnostics conditionnent le démarrage des travaux. Le détail est joint (PDF / Excel).\n\nCordialement,\n' + signature() + '\nBouygues Bâtiment Nord-Est';
+}
+function copier(t) { try { if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t).then(function () { dit('📋 Texte du mail copié'); }, function () { prompt('Copie ce texte :', t); }); } catch (e) { } prompt('Copie ce texte :', t); }
+function formExport(box, jour0) {
+  if (!box) return; var j0 = String(jour0 || '').slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(j0) || j0 > auj()) j0 = auj();
+  box.innerHTML = '<div style="border:1px solid var(--line,#ddd);border-radius:10px;padding:9px;margin-top:8px;background:#fff">' +
+    '<label class="small"><b>VTE du</b></label> <input type="date" id="dgtJour" value="' + j0 + '" max="' + auj() + '"><div id="dgtRes" class="small" style="margin:6px 0"></div>' +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" id="dgtXl">⬇️ Excel</button><button type="button" class="btn sm" id="dgtPdf">📄 PDF pour le client</button><button type="button" class="btn sm sec" id="dgtMail">📋 Copier le mail</button><button type="button" class="btn sm sec" id="dgtFerme">✕</button></div></div>';
+  var cur = null, maj = function () { var j = document.getElementById('dgtJour').value || auj(), A = logementsDuJour(j), R = demandes(A), n = {}; R.forEach(function (x) { n[x.a.ug] = 1; });
+    cur = { A: A, j: j }; document.getElementById('dgtRes').innerHTML = A.length ? A.length + ' logement(s) en VTE ce jour · <b style="color:' + (R.length ? '#C00000' : '#1b5e20') + '">' + Object.keys(n).length + ' logement(s) à compléter, ' + R.length + ' zone(s)</b>' : 'Aucune VTE trouvée à cette date.'; };
+  maj(); document.getElementById('dgtJour').onchange = maj;
+  document.getElementById('dgtXl').onclick = function () { if (!cur.A.length) return dit('Aucune VTE à cette date'); excel(cur.A, cur.j); };
+  document.getElementById('dgtPdf').onclick = function () { if (!cur.A.length) return dit('Aucune VTE à cette date'); pdf(cur.A, cur.j); };
+  document.getElementById('dgtMail').onclick = function () { if (!cur.A.length) return dit('Aucune VTE à cette date'); copier(texteMail(cur.A, cur.j)); };
+  document.getElementById('dgtFerme').onclick = function () { box.innerHTML = ''; };
+}
+/* bouton sur l'accueil et sur la page ☢️ Diags amiante */
+function brancherAccueil() {
+  if (!peut()) return;
+  var h = location.hash || '#/home';
+  if (/^#\/(home)?$/.test(h) && !document.getElementById('dgtHome')) {
+    var app = document.getElementById('app'); if (!app || !app.firstElementChild) return;
+    var A = logementsDuJour(auj()), R = demandes(A), n = {}; R.forEach(function (x) { n[x.a.ug] = 1; });
+    var html = '<div class="card" id="dgtHome"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1">☢️ Diags complémentaires – VTE du jour</b>' +
+      '<span class="small">' + (A.length ? A.length + ' VTE · <b style="color:' + (R.length ? '#C00000' : '#1b5e20') + '">' + Object.keys(n).length + ' logement(s) à compléter</b>' : 'aucune VTE aujourd\'hui') + '</span>' +
+      '<button type="button" class="btn sm" id="dgtHB">📤 Extraire</button></div><div id="dgtHX"></div></div>';
+    var ref = document.getElementById('cosHome'); if (ref) ref.insertAdjacentHTML('afterend', html); else app.insertAdjacentHTML('afterbegin', html);
+    document.getElementById('dgtHB').onclick = function () { formExport(document.getElementById('dgtHX'), auj()); };
+  }
+  if (/^#\/diagam/.test(h) && document.getElementById('dgaX') && !document.getElementById('dgtPB')) {
+    document.getElementById('dgaX').insertAdjacentHTML('afterend', '<button type="button" class="btn" id="dgtPB">📤 Diags complémentaires du jour</button>');
+    var bx = document.createElement('div'); bx.id = 'dgtPX'; var p = document.getElementById('dgaP'); if (p) p.parentNode.insertBefore(bx, p);
+    document.getElementById('dgtPB').onclick = function () { formExport(document.getElementById('dgtPX'), auj()); };
+  }
+}
+
+/* ---------- 7. branchement ---------- */
+var t0 = null;
+function planifier() { clearTimeout(t0); t0 = setTimeout(function () { try { brancherCarte(); } catch (e) { console.warn('analyse par tâche', e); } try { brancherAccueil(); } catch (e) { console.warn('diags du jour', e); } }, 200); }
+window.addEventListener('hashchange', function () { planifier(); setTimeout(memoriser, 2500); });
+(window.EVX_READY || Promise.resolve()).then(function () {
+  (function attendre() { var app = document.getElementById('app'); if (!app) return setTimeout(attendre, 500);
+    new MutationObserver(function () { planifier(); }).observe(app, { childList: true, subtree: true }); planifier(); })();
+  setTimeout(memoriser, 10000); setInterval(memoriser, 60000);
+});
+window.EvoludDiagTaches = { analyse: analyse, analyserTaches: analyserTaches, regle: regle, logementsDuJour: logementsDuJour, demandes: demandes, memoriser: memoriser, texteMail: texteMail, lignesExcel: lignesExcel, classeur: classeur };
+})();
