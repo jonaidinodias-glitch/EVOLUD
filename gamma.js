@@ -379,3 +379,4 @@ api({ action: 'sync', since: MIDNIGHT, records: [] }).then(function (j) {
 })();
 
 ;(function () { try { var u = (document.currentScript && document.currentScript.src) || ''; if (!u) return; var s = document.createElement('script'); s.charset = 'utf-8'; s.src = u.replace(/gamma\.js[^/]*$/, 'gphoto.js?v=' + Date.now()); document.body.appendChild(s); } catch (e) { } })(); /* photos de travaux Gamma - fait par Said OUFQIR */
+;(function () { try { var u = (document.currentScript && document.currentScript.src) || ''; if (!u) return; var s = document.createElement('script'); s.charset = 'utf-8'; s.src = u.replace(/gamma\.js[^/]*$/, 'gdiag.js?v=' + Date.now()); document.body.appendChild(s); } catch (e) { } })(); /* v6.35 : diags amiante Gamma - fait par Said OUFQIR */

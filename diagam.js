@@ -1902,3 +1902,103 @@ window.addEventListener('hashchange', function () { planifier(); setTimeout(memo
 });
 window.EvoludDiagTaches = { analyse: analyse, analyserTaches: analyserTaches, regle: regle, logementsDuJour: logementsDuJour, demandes: demandes, memoriser: memoriser, texteMail: texteMail, lignesExcel: lignesExcel, classeur: classeur };
 })();
+
+/* Évolud – 📊 « Infos Dossiers » du planning Excel : toutes les tâches de VTE reportées (v1.0) · fait par Saïd OUFQIR
+ * Le bouton « 🔄 Synchroniser mon planning Excel » (outils.js) écrit déjà dans l'onglet Infos Dossiers la date de VTE
+ * et chaque prestation : « non » = à faire, « oui » = faite (« non » → « oui » quand la tâche est terminée, rien n'est écrasé).
+ * Ajouts (par-dessus, sans toucher à outils.js) :
+ *  - colonne « Pose trappe 30*30 +mesure » ← tâche « Trappes 30x30 » ;
+ *  - colonne « Murs froids » ← tâches « Mur froid RDC / étage / rampants / montée escalier » (non tant qu'une n'est pas finie) ;
+ *  - rappel sous le bouton : nombre de VTE faites depuis la dernière synchro (à reporter dans le fichier).
+ * Le fichier est sur SharePoint (Bouygues) : l'appli ne peut pas l'écrire toute seule, il faut le bouton (règle de sécurité).
+ */
+(function () {
+'use strict';
+if (window.__evXlT) return; window.__evXlT = 1;
+var ouverte = function (t) { try { if (typeof OPEN === 'function') return OPEN(t); } catch (e) { } return t && !t.deleted && ['terminee', 'gamma'].indexOf(t.statut) < 0; };
+var tachesDe = function (ug) { try { if (typeof tOf === 'function') return tOf(ug) || []; } catch (e) { } try { return (typeof tachesOf === 'function' ? tachesOf(ug) : []) || []; } catch (e) { return []; } };
+function brancher() {
+  try {
+    if (typeof XMAP === 'undefined' || typeof xlFromApp !== 'function') return false;
+    if (xlFromApp.__xlt) return true;
+    if (!XMAP.posetrappe3030mesure) XMAP.posetrappe3030mesure = 'Trappes 30x30';
+    var f0 = xlFromApp;
+    var w = function (ug) {
+      var A = f0.apply(this, arguments);
+      try {
+        var MF = tachesDe(ug).filter(function (t) { return t && !t.deleted && /^Mur froid/i.test(String(t.prest || '')); });
+        if (MF.length) { if (!A) { var v = typeof vteOf === 'function' ? vteOf(ug) : null; A = { date: String((v && v.date) || '').slice(0, 10), P: {} }; }
+          if (A.P['Murs froids'] !== 'oui') A.P['Murs froids'] = MF.some(ouverte) ? 'non' : 'oui'; }
+      } catch (e) { console.warn('Excel murs froids', e); }
+      return A;
+    };
+    w.__xlt = 1; window.xlFromApp = w;
+    return true;
+  } catch (e) { return false; }
+}
+/* rappel : VTE faites depuis la dernière synchro du fichier */
+function depuis() { try { var o = window.__xldSrc; if (o && o.le) return String(o.le).slice(0, 10); var R = (window.EVO_XLD || {}).R; return R && R.le ? String(R.le).slice(0, 10) : ''; } catch (e) { return ''; } }
+function rappel() {
+  var s = document.getElementById('xldS'); if (!s || document.getElementById('xltN')) return;
+  var d0 = depuis(), td = (function () { try { return today(); } catch (e) { return new Date().toISOString().slice(0, 10); } })(), n = 0, vu = {};
+  try { Object.values((typeof DB !== 'undefined' && DB.vtes) || {}).forEach(function (v) { if (!v || v.deleted || !v.ug || vu[v.ug]) return; var d = String(v.date || '').slice(0, 10); if (d && d <= td && (!d0 || d >= d0)) { vu[v.ug] = 1; n++; } }); } catch (e) { }
+  var box = s.closest('.row') || s.parentNode; if (!box) return;
+  box.insertAdjacentHTML('afterend', '<div id="xltN" class="small" style="margin-top:4px;padding:6px 8px;border-radius:8px;background:' + (n ? '#fde9d7;color:#a34a00' : '#dff3e0;color:#1b5e20') + '">' +
+    (n ? '📝 <b>' + n + ' VTE</b> faite(s) depuis la dernière synchro' + (d0 ? ' (' + d0.split('-').reverse().join('/') + ')' : '') + ' : appuie sur « 🔄 Synchroniser mon planning Excel » pour écrire leurs tâches (« non ») dans Infos Dossiers.'
+      : '✔ Infos Dossiers à jour des VTE de l\'appli.') + ' Les trappes 30×30 et les murs froids sont aussi reportés.</div>');
+}
+var n = 0; (function t() { if (brancher() || ++n > 120) return; setTimeout(t, 500); })();
+var t0 = null; window.addEventListener('hashchange', function () { brancher(); });
+(function attendre() { var app = document.getElementById('app'); if (!app) return setTimeout(attendre, 500);
+  new MutationObserver(function () { clearTimeout(t0); t0 = setTimeout(function () { try { rappel(); } catch (e) { } }, 250); }).observe(app, { childList: true, subtree: true }); })();
+window.EvoludXlTaches = { brancher: brancher, rappel: rappel };
+})();
+
+/* Évolud – ☢️ diags amiante reçus du bouton Gamma (v1.0) · fait par Saïd OUFQIR
+ * Le bouton « 🔄 Gamma → Évolud » (gdiag.js) analyse chaque nouveau rapport amiante déposé dans Gamma et envoie les résumés
+ * au serveur (params gdaD1…gdaDn + gdaMeta). Ici, l'appli les range dans la fiche de chaque logement (log.dga, comme un PDF
+ * importé à la main) : ils apparaissent dans la carte ☢️, l'analyse par tâche, les diags complémentaires du jour et le tableau
+ * « Synt. Logements allégés » (codes Pp / Hn…). Un rapport déjà rangé (même fichier) n'est jamais réécrit.
+ * Seuls conducteur / chef / direction rangent (évite les doublons). Rien d'autre n'est modifié.
+ */
+(function () {
+'use strict';
+if (window.__evGda) return; window.__evGda = 1;
+var KL = 'evolud_diagam_res_v1', KA = 'evolud_gda_le';
+var peut = function () { try { return typeof ME !== 'undefined' && ME && typeof can === 'function' && can('conducteur', 'chef', 'direction'); } catch (e) { return false; } };
+var local = function () { try { return JSON.parse(localStorage.getItem(KL) || '{}') || {}; } catch (e) { return {}; } };
+var resOf = function (ug) { try { if (window.EvoludDiag && EvoludDiag.resOf) return EvoludDiag.resOf(ug); } catch (e) { } return local()[ug] || null; };
+function meta() { try { var m = DB.params && DB.params.gdaMeta; return m && !m.deleted && m.v && m.v.n ? m.v : null; } catch (e) { return null; } }
+function lire(m) {
+  try { var s = ''; for (var i = 1; i <= m.n; i++) { var p = DB.params['gdaD' + i]; if (!p || p.deleted || typeof p.v !== 'string') return null; s += p.v; }
+    var d = JSON.parse(s); return d && d.r ? d : null; } catch (e) { console.warn('diags Gamma : lecture', e); return null; }
+}
+var enCours = false;
+function ranger() {
+  if (enCours || !peut() || typeof setLog !== 'function') return; enCours = true;
+  try {
+    var m = meta(); if (!m) return; var deja = ''; try { deja = localStorage.getItem(KA) || ''; } catch (e) { }
+    if (deja === String(m.le)) return;
+    var d = lire(m); if (!d) return;
+    var L = local(), n = [], am = 0, co = 0;
+    Object.keys(d.r).forEach(function (ug) {
+      var r = d.r[ug], old = resOf(ug); if (!r || !r.v) return;
+      if (old && (old.gk === r.gk || (old.file && old.file === r.file) || ((old.at || 0) > (r.at || 0) && !old.gk))) return;   // même rapport, ou import manuel plus récent
+      L[ug] = r;
+      try { if (typeof SEEDMAP === 'undefined' || SEEDMAP[ug]) setLog(ug, { dga: r }); } catch (e) { console.warn('diags Gamma : rangement ' + ug, e); }
+      n.push(ug); if (r.am === 'OUI') am++; if (r.compl === 'OUI') co++;
+    });
+    try { localStorage.setItem(KL, JSON.stringify(L)); } catch (e) { }
+    try { localStorage.setItem(KA, String(m.le)); } catch (e) { }
+    if (n.length) {
+      try { if (typeof toast === 'function') toast('☢️ ' + n.length + ' nouveau(x) diag(s) amiante reçu(s) de Gamma' + (am ? ' · ' + am + ' avec amiante' : '') + (co ? ' · ' + co + ' complément(s) à demander' : ''), 6000); } catch (e) { }
+      try { if (window.EvoludDiagTaches && EvoludDiagTaches.memoriser) setTimeout(EvoludDiagTaches.memoriser, 1500); } catch (e) { }
+      try { var h = location.hash || ''; if (typeof render === 'function' && (/diagam/.test(h) || n.some(function (u) { return h.indexOf(u) >= 0; }))) setTimeout(render, 300); } catch (e) { }
+    }
+  } catch (e) { console.warn('diags Gamma', e); }
+  finally { enCours = false; }
+}
+(window.EVX_READY || Promise.resolve()).then(function () { setTimeout(ranger, 9000); setInterval(ranger, 60000); });
+window.addEventListener('hashchange', function () { setTimeout(ranger, 2000); });
+window.EvoludDiagGamma = { ranger: ranger, meta: meta };
+})();
