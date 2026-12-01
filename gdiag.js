@@ -1,4 +1,4 @@
-/* Évolud – ☢️ diags amiante Gamma → Évolud (v1.0) · fait par Saïd OUFQIR
+/* Évolud – ☢️ diags amiante Gamma → Évolud (v1.1) · fait par Saïd OUFQIR
  * Lancé automatiquement par le bouton « 🔄 Gamma → Évolud » (chargé à la fin de gamma.js), dans la session Gamma.
  * 1) relit la page Dossier des logements (liens « fichiers/amiante/…pdf ») ;
  * 2) chaque NOUVEAU rapport amiante (lien jamais lu sur cet ordinateur) est ouvert et analysé ici même
@@ -53,12 +53,19 @@ function polyfills() {
   try { if (!Promise.withResolvers) Promise.withResolvers = function () { var a, b, p = new Promise(function (x, y) { a = x; b = y; }); return { promise: p, resolve: a, reject: b }; }; } catch (e) { }
 }
 var PJ = null;
-function outils() {
+function outils() {   // v6.35.1 : lecteur PDF chargé en script classique (Safari refuse les « modules » d'un autre site sur Gamma)
   polyfills();
   var core = window.EvoludDiagCore ? Promise.resolve() : charger('diagcore.js');
   return core.then(function () {
     if (PJ) return PJ;
-    return import(EVO + 'pdf.worker.min.mjs').then(function () { return import(EVO + 'pdf.min.mjs'); }).then(function (m) { m.GlobalWorkerOptions.workerSrc = EVO + 'pdf.worker.min.mjs'; PJ = m; return m; });
+    var avant = window.pdfjsLib;
+    var w = window.pdfjsWorker ? Promise.resolve() : charger('pdf.worker.classic.js');
+    return w.then(function () { return charger('pdf.classic.js'); }).then(function () {
+      var m = window.pdfjsLib; if (!m || !m.getDocument) throw new Error('lecteur PDF incomplet');
+      if (avant && avant !== m) window.pdfjsLib = avant;   // on ne touche pas au lecteur PDF de Gamma s'il en a un
+      try { m.GlobalWorkerOptions.workerSrc = EVO + 'pdf.worker.classic.js'; } catch (e) { }
+      PJ = m; return m;
+    });
   });
 }
 
