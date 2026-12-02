@@ -164,7 +164,7 @@ function run() {
       for (var j = 0; j < recs.length; j += 4) paq.push(recs.slice(j, j + 4));
       paq.forEach(function (p, q) { seq = seq.then(function () { msg('☢️ Envoi vers Évolud : ' + (q + 1) + ' / ' + paq.length); return api({ action: 'sync', since: now, records: p }); }); });
       return seq.then(function () { return api({ action: 'sync', since: now, records: [{ c: 'params', id: 'gdaMeta', updatedAt: now, data: { id: 'gdaMeta', v: { le: now, n: k, par: by, nUg: n, nNeuf: nLu }, updatedAt: now, by: by } }] }); })
-        .then(function () { msg('✅ Diags amiante : <b>' + nLu + '</b> nouveau(x) rapport(s) analysé(s)' + (ko ? ', ' + ko + ' en échec' : '') + (neufs.length > MAX_PDF ? ', ' + (neufs.length - MAX_PDF) + ' au prochain passage' : '') + '. L\'appli les range dans les fiches logement.'); });
+        .then(function () { msg('✅ Diags amiante : <b>' + n + '</b> logement(s) envoyé(s) à Évolud · ' + nLu + ' nouveau(x) rapport(s) lu(s) ce passage' + (ko ? ', ' + ko + ' en échec' : '') + (neufs.length > MAX_PDF ? ', ' + (neufs.length - MAX_PDF) + ' au prochain passage' : '') + '. L\'appli les range dans les fiches logement.'); });
     });
   }).catch(function (e) { msg('⚠️ Diags amiante : ' + (e && e.message || e)); });
 }

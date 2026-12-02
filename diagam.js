@@ -2002,3 +2002,126 @@ function ranger() {
 window.addEventListener('hashchange', function () { setTimeout(ranger, 2000); });
 window.EvoludDiagGamma = { ranger: ranger, meta: meta };
 })();
+
+/* Évolud – 🏁 VTS : faites / programmées / à programmer / projection (v1.0) · fait par Saïd OUFQIR
+ * Demande de Saïd : « savoir quels logements sont faits en VTS et lesquels sont projetés en VTS ; chaque jour, avec le bouton
+ * Gamma déjà existant, remonter les logements terminés (donc à faire en VTS, en projection), séparés de ceux faits en VTS ».
+ * Lit uniquement ce que le bouton « 🔄 Gamma → Évolud » rapporte déjà chaque jour (window.GAMMA : dates de VTS, RDV VTS,
+ * fin de travaux, étapes Réalisation / Réception, réserves), plus les dates saisies dans l'appli, le planning Excel importé
+ * (statut VTS SR / AR) et les tâches. Rien n'est écrit. Écran #/vtsx + carte sur l'accueil + Excel.
+ *  1) ✅ VTS faites (date, avec / sans réserves)
+ *  2) 📅 VTS programmées (RDV VTS à venir dans Gamma)
+ *  3) 🏁 Travaux terminés → VTS à programmer (date projetée = fin des travaux + 5 jours ouvrés, jamais avant aujourd'hui)
+ *  4) 🔨 Projection : travaux en cours ou planifiés → VTS prévue (fin des travaux + 5 jours ouvrés)
+ */
+(function () {
+'use strict';
+if (window.__evVts) return; window.__evVts = 1;
+var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var iso = function (d) { var x = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return x.toISOString().slice(0, 10); };
+var auj = function () { try { if (typeof today === 'function') return today(); } catch (e) { } return iso(new Date()); };
+var fr = function (s) { return s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10).split('-').reverse().join('/') : (s || ''); };
+var d10 = function (s) { s = String(s || ''); var m = s.match(/^(\d{4}-\d{2}-\d{2})/); if (m) return m[1]; m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; };
+function ouvres(d, n) { var x = new Date(d + 'T12:00:00'); while (n > 0) { x.setDate(x.getDate() + 1); var w = x.getDay(); if (w && w !== 6) n--; } return iso(x); }
+var okPh = function (p) { if (!p) return false; var t = (String(p[0] || '') + ' ' + String(p[1] || '')).trim(); return /\bok\b|effectu|valid|r[ée]alis|termin|fait/i.test(t) && !/annul|attente|en cours|à faire|a faire|non/i.test(t); };
+var annule = function (ug) { try { var X = window.EVO_XLD || {}; return (X.A || []).indexOf(String(ug)) >= 0 || /^annul/i.test(((X.D || {})[ug] || [])[0] || ''); } catch (e) { return false; } };
+var dansCh = function (ug) { try { return typeof inCh === 'function' ? inCh(ug) : true; } catch (e) { return true; } };
+var chDe = function (ug) { try { return window.PDC && PDC.chOf ? PDC.chOf(ug) : ''; } catch (e) { return ''; } };
+var CHN = { E1: 'Évolud 1', E2: 'Évolud 2', P: '2027-28' };
+function tousUg() { try { return (SEED.logements || []).map(function (s) { return String(s.ug); }); } catch (e) { return Object.keys(window.GAMMA || {}); } }
+function finRows() { try { var R = {}; FIN.previsions(FIN.agg()).rows.forEach(function (r) { R[r.ug] = r; }); return R; } catch (e) { return {}; } }
+
+function classer() {
+  var td = auj(), G = window.GAMMA || {}, R = finRows(), X = (window.EVO_XLD || {}).D || {}, out = { faite: [], prog: [], aprog: [], proj: [] };
+  tousUg().forEach(function (ug) {
+    if (annule(ug) || !dansCh(ug)) return;
+    var g = G[ug] || {}, l = {}, mt = {}; try { l = log(ug) || {}; } catch (e) { } try { mt = (window.MT && MT.ug && MT.ug[ug]) || {}; } catch (e) { }
+    var xs = String((X[ug] || [])[0] || ''), r = R[ug] || {};
+    var vtsG = (g.vts || []).map(d10).filter(function (d) { return d && d <= td; }).sort().pop() || '';
+    var dV = d10(l.vts) || d10(mt.vts) || vtsG;
+    var rec = okPh((g.ph || [])[3]) || /^VTS\s*(SR|AR|r[ée]alis)/i.test(xs) || /^VTS réalisée/i.test(l.statutApp || l.st || '');
+    var base = { ug: ug, a: l.a || g.a || '', v: l.v || g.v || '', ch: chDe(ug), mt: r.mt || 0, lim: r.limVTS || '', s: l.s || r.s || '' };
+    if (dV || rec) {
+      var resO = (g.res || []).filter(function (x) { return x && !(x.levee || x.ok || /lev[ée]e|sold[ée]e|clos/i.test(String(x.st || x.etat || ''))); }).length;
+      var ar = /^VTS\s*AR/i.test(xs) || resO > 0;
+      out.faite.push(Object.assign(base, { d: dV, ar: ar, nRes: resO, src: dV ? (l.vts ? 'appli' : vtsG ? 'Gamma' : 'Gamma') : (xs ? 'planning Excel' : 'Gamma (étape Réception)') }));
+      return;
+    }
+    var rdv = d10(g.vtsRdv);
+    if (rdv && rdv > td) { out.prog.push(Object.assign(base, { d: rdv, h: String(g.vtsRdv || '').slice(11, 16) })); return; }
+    var fin = d10(g.fin) || d10(mt.fin), T = []; try { T = (typeof tachesOf === 'function' ? tachesOf(ug) : []).filter(function (t) { return t && !t.deleted; }); } catch (e) { }
+    var tachesFinies = T.length > 0 && T.every(function (t) { return ['terminee', 'gamma'].indexOf(t.statut) >= 0; });
+    var real = okPh((g.ph || [])[2]);
+    if (real || tachesFinies || (fin && fin <= td)) {
+      var proj = fin ? ouvres(fin, 5) : ouvres(td, 5); if (proj < td) proj = ouvres(td, 2);
+      out.aprog.push(Object.assign(base, { fin: fin, d: proj, pq: real ? 'Gamma : Réalisation faite' : tachesFinies ? 'toutes les tâches terminées' : 'fin des travaux passée (planning Gamma)' }));
+      return;
+    }
+    if (fin && fin > td) out.proj.push(Object.assign(base, { fin: fin, d: ouvres(fin, 5), deb: d10(g.deb) }));
+  });
+  var tri = function (k) { return function (a, b) { return (a[k] || '9').localeCompare(b[k] || '9') || a.ug.localeCompare(b.ug); }; };
+  out.faite.sort(function (a, b) { return (b.d || '').localeCompare(a.d || '') || a.ug.localeCompare(b.ug); });
+  out.prog.sort(tri('d')); out.aprog.sort(tri('d')); out.proj.sort(tri('d'));
+  return out;
+}
+var kE = function (n) { return n ? (Math.round(n / 100) / 10).toLocaleString('fr-FR') + ' k€' : '–'; };
+var som = function (L) { return L.reduce(function (s, x) { return s + (x.mt || 0); }, 0); };
+function table(L, cols) {
+  if (!L.length) return '<div class="mut small">Aucun logement.</div>';
+  return '<div style="overflow:auto"><table class="t small"><tr>' + cols.map(function (c) { return '<th>' + c[0] + '</th>'; }).join('') + '</tr>' +
+    L.map(function (o) { return '<tr>' + cols.map(function (c) { return '<td>' + c[1](o) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>';
+}
+var cUg = ['UG', function (o) { return '<a href="#/logement/' + encodeURIComponent(o.ug) + '">' + E(o.ug) + '</a>' + (o.ch ? '<br><span class="mut">' + (CHN[o.ch] || o.ch) + '</span>' : ''); }];
+var cAd = ['Adresse', function (o) { return E(o.a) + (o.v ? '<br><span class="mut">' + E(o.v) + '</span>' : ''); }];
+var cMt = ['Montant', function (o) { return kE(o.mt); }];
+var cLim = ['VTS au plus tard', function (o) { return o.lim ? '<span style="color:' + (o.d && o.d > o.lim ? 'var(--red,#C00000)' : 'inherit') + '">' + fr(o.lim) + '</span>' : '–'; }];
+var ouvert = { faite: false, prog: true, aprog: true, proj: true };
+function pageVts() {
+  if (typeof ME === 'undefined' || !ME || ME.role === 'ouvrier') return go('#/home');
+  try { title('🏁 VTS faites / à faire'); } catch (e) { }
+  var C = classer(), td = auj(), retard = C.aprog.concat(C.prog, C.proj).filter(function (o) { return o.lim && o.d > o.lim; }).length;
+  var sec = function (k, ic, t, sous, L, cols, coul) {
+    return '<div class="card" style="border-left:5px solid ' + coul + '"><div class="row" style="cursor:pointer" data-vx="' + k + '"><h3 class="grow" style="margin:0">' + ic + ' ' + t + ' (' + L.length + ')</h3><span class="small">' + kE(som(L)) + ' ' + (ouvert[k] ? '▲' : '▼') + '</span></div><div class="small mut">' + sous + '</div>' +
+      '<div style="margin-top:6px;display:' + (ouvert[k] ? 'block' : 'none') + '">' + table(L, cols) + '</div></div>';
+  };
+  var G = window.GAMMA || {}, maj = ''; try { var m = DB.params.gammaMaj && DB.params.gammaMaj.v; maj = m && (m.le || m.at || m.date) ? ' · données Gamma du ' + (typeof m.le === 'number' ? new Date(m.le).toLocaleString('fr-FR') : fr(String(m.le || m.at || m.date))) : ''; } catch (e) { }
+  $('#app').innerHTML = '<div class="card" style="background:linear-gradient(135deg,#1F3864,#2F5597);color:#fff;border:0"><div class="row"><b class="grow" style="font-size:18px">🏁 VTS faites / à faire</b><span class="small" style="opacity:.85">au ' + fr(td) + E(maj) + '</span></div>' +
+    '<div class="kpis" style="margin-top:8px"><div class="kpi g"><div class="v">' + C.faite.length + '</div><div class="l">✅ VTS faites</div></div><div class="kpi"><div class="v">' + C.prog.length + '</div><div class="l">📅 programmées</div></div><div class="kpi o"><div class="v">' + C.aprog.length + '</div><div class="l">🏁 terminés, VTS à programmer</div></div><div class="kpi"><div class="v">' + C.proj.length + '</div><div class="l">🔨 en projection</div></div>' + (retard ? '<div class="kpi r"><div class="v">' + retard + '</div><div class="l">⚠️ VTS prévue après la limite</div></div>' : '') + '</div>' +
+    '<div class="small" style="opacity:.9;margin-top:6px">Mis à jour chaque jour par le bouton « 🔄 Gamma → Évolud » (dates de VTS, RDV, fin de travaux, étapes Réalisation / Réception).</div>' +
+    '<div class="row noprint" style="margin-top:8px"><button type="button" class="btn sm" id="vxXl" style="background:#fff;color:#1F3864">⬇️ Excel</button><a class="btn sm sec" href="#/avts">🏁 Terminés (tâches de l\'appli)</a></div></div>' +
+    sec('aprog', '🏁', 'Travaux terminés → VTS à programmer', 'Travaux finis (Gamma ou tâches de l\'appli), VTS ni faite ni programmée. Date projetée = fin des travaux + 5 jours ouvrés.', C.aprog,
+      [cUg, cAd, ['Fin des travaux', function (o) { return fr(o.fin) || '–'; }], ['VTS projetée', function (o) { return '<b>' + fr(o.d) + '</b>'; }], cLim, ['Pourquoi', function (o) { return '<span class="mut">' + E(o.pq) + '</span>'; }], cMt], 'var(--orange,#e8892b)') +
+    sec('prog', '📅', 'VTS programmées', 'RDV de VTS à venir dans le planning Gamma.', C.prog, [cUg, cAd, ['RDV VTS', function (o) { return '<b>' + fr(o.d) + '</b>' + (o.h && o.h !== '00:00' ? ' ' + E(o.h) : ''); }], cLim, cMt], 'var(--blue,#2F5597)') +
+    sec('proj', '🔨', 'Projection : travaux en cours ou planifiés', 'Fin des travaux prévue dans Gamma → VTS projetée 5 jours ouvrés après.', C.proj, [cUg, cAd, ['Travaux', function (o) { return (o.deb ? fr(o.deb) + ' → ' : '→ ') + fr(o.fin); }], ['VTS projetée', function (o) { return '<b>' + fr(o.d) + '</b>'; }], cLim, cMt], '#8a96a8') +
+    sec('faite', '✅', 'VTS faites', 'Date de VTS (appli, Gamma ou planning Excel). AR = avec réserves.', C.faite, [cUg, cAd, ['VTS le', function (o) { return o.d ? '<b>' + fr(o.d) + '</b>' : '<span class="mut">date non connue</span>'; }], ['Réserves', function (o) { return o.ar ? '<span style="color:var(--orange,#e8892b)">AR' + (o.nRes ? ' · ' + o.nRes + ' ouverte(s)' : '') + '</span>' : 'SR'; }], ['Source', function (o) { return '<span class="mut">' + E(o.src) + '</span>'; }], cMt], 'var(--green,#2e7d32)');
+  document.querySelectorAll('[data-vx]').forEach(function (h) { h.onclick = function () { ouvert[h.dataset.vx] = !ouvert[h.dataset.vx]; pageVts(); }; });
+  document.getElementById('vxXl').onclick = function () { excel(C); };
+}
+function excel(C) {
+  var W = window.EvoludDiagTaches && EvoludDiagTaches.classeur; if (!W) { try { toast('Export indisponible'); } catch (e) { } return; }
+  var L = function (k, lib, L0) { return L0.map(function (o) { return [lib, CHN[o.ch] || o.ch || '', +o.ug || o.ug, o.a, o.v, o.fin ? fr(o.fin) : '', o.d ? fr(o.d) : '', o.lim ? fr(o.lim) : '', k === 'faite' ? (o.ar ? 'AR' : 'SR') : '', o.pq || o.src || '', Math.round((o.mt || 0) * 100) / 100]; }); };
+  var H = [['Catégorie', 'Chantier', 'UG', 'Adresse', 'Ville', 'Fin des travaux', 'Date VTS (faite / RDV / projetée)', 'VTS au plus tard', 'Réserves', 'Détail', 'Montant €']];
+  var rows = H.concat(L('aprog', 'Terminé → VTS à programmer', C.aprog), L('prog', 'VTS programmée', C.prog), L('proj', 'Projection (travaux en cours)', C.proj), L('faite', 'VTS faite', C.faite));
+  var b = W([['VTS', rows, [24, 10, 9, 28, 20, 13, 18, 14, 9, 30, 11]]]);
+  var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'VTS_faites_et_a_faire_' + auj() + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+}
+/* carte sur l'accueil */
+function carteAccueil() {
+  try {
+    if (typeof ME === 'undefined' || !ME || ME.role === 'ouvrier') return;
+    if (!/^#\/(home)?$/.test(location.hash || '#/home') || document.getElementById('vxHome')) return;
+    var app = document.getElementById('app'); if (!app || !app.firstElementChild) return;
+    var C = classer();
+    var h = '<div class="card" id="vxHome" style="cursor:pointer" onclick="location.hash=\'#/vtsx\'"><div class="row"><b class="grow">🏁 VTS</b><span class="small">✅ <b>' + C.faite.length + '</b> faites · 📅 <b>' + C.prog.length + '</b> programmées · <b style="color:var(--orange,#e8892b)">🏁 ' + C.aprog.length + ' à programmer</b> · 🔨 ' + C.proj.length + ' en projection ›</span></div></div>';
+    var ref = document.getElementById('dgtHome') || document.getElementById('cosHome'); if (ref) ref.insertAdjacentHTML('afterend', h); else app.insertAdjacentHTML('afterbegin', h);
+  } catch (e) { console.warn('carte VTS', e); }
+}
+var t0 = null;
+(window.EVX_READY || Promise.resolve()).then(function () {
+  (function reg() { if (typeof routes === 'undefined') return setTimeout(reg, 300); routes.vtsx = pageVts; if (/^#\/vtsx/.test(location.hash) && typeof render === 'function') render(); })();
+  (function attendre() { var app = document.getElementById('app'); if (!app) return setTimeout(attendre, 500);
+    new MutationObserver(function () { clearTimeout(t0); t0 = setTimeout(carteAccueil, 300); }).observe(app, { childList: true, subtree: true }); carteAccueil(); })();
+  try { if (window.ACTIONS && ACTIONS.unshift) ACTIONS.unshift(['VTS faites / à faire (projection)', '#/vtsx', '🏁']); } catch (e) { }
+});
+window.EvoludVTS = { classer: classer };
+})();
