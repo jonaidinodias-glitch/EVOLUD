@@ -2049,15 +2049,27 @@ function classer() {
     }
     var rdv = d10(g.vtsRdv);
     if (rdv && rdv > td) { out.prog.push(Object.assign(base, { d: rdv, h: String(g.vtsRdv || '').slice(11, 16) })); return; }
+    /* v6.42 (fait par Saïd OUFQIR) : règle stricte — une VTS ne se déclenche que quand TOUS les travaux prévus sont finis.
+       Preuve affichée pour chaque logement. La date de fin prévue dans Gamma ne suffit plus. */
     var fin = d10(g.fin) || d10(mt.fin), T = []; try { T = (typeof tachesOf === 'function' ? tachesOf(ug) : []).filter(function (t) { return t && !t.deleted; }); } catch (e) { }
-    var tachesFinies = T.length > 0 && T.every(function (t) { return ['terminee', 'gamma'].indexOf(t.statut) >= 0; });
-    var real = okPh((g.ph || [])[2]);
-    if (real || tachesFinies || (fin && fin <= td)) {
-      var proj = fin ? ouvres(fin, 5) : ouvres(td, 5); if (proj < td) proj = ouvres(td, 2);
-      out.aprog.push(Object.assign(base, { fin: fin, d: proj, pq: real ? 'Gamma : Réalisation faite' : tachesFinies ? 'toutes les tâches terminées' : 'fin des travaux passée (planning Gamma)' }));
+    var nF = T.filter(function (t) { return ['terminee', 'gamma'].indexOf(t.statut) >= 0; }).length, nT = T.length;
+    var pR = (g.ph || [])[2], txR = String((pR && pR[0]) || '').trim();
+    var realOk = /^ok$|^termin|^valid|^effectu|^r[ée]alis[ée]/i.test(txR) && !/annul|attente|cours|faire|non/i.test(txR);
+    var preuve = [];
+    if (txR) preuve.push('Gamma Réalisation : « ' + txR + ' »'); else preuve.push('Gamma Réalisation : non lue');
+    preuve.push(nT ? 'tâches Évolud : ' + nF + '/' + nT + ' terminées' : 'aucune tâche dans Évolud');
+    if (fin) preuve.push('fin prévue ' + fr(fin));
+    var finis = nT ? nF === nT : realOk;   /* tâches Évolud toutes finies, ou (sans tâche) étape Réalisation OK dans Gamma */
+    if (nT && nF < nT) finis = false;                            /* une seule tâche ouverte = travaux pas finis */
+    if (finis) {
+      var proj = fin && fin <= td ? ouvres(fin, 5) : ouvres(td, 5); if (proj < td) proj = ouvres(td, 2);
+      out.aprog.push(Object.assign(base, { fin: fin, d: proj, pq: preuve.join(' · ') }));
       return;
     }
-    if (fin && fin > td) out.proj.push(Object.assign(base, { fin: fin, d: ouvres(fin, 5), deb: d10(g.deb) }));
+    if (fin || nT || txR) {
+      var dP = fin && fin > td ? ouvres(fin, 5) : '';
+      out.proj.push(Object.assign(base, { fin: fin, d: dP, deb: d10(g.deb), pq: preuve.join(' · '), depasse: !!(fin && fin <= td) }));
+    }
   });
   var tri = function (k) { return function (a, b) { return (a[k] || '9').localeCompare(b[k] || '9') || a.ug.localeCompare(b.ug); }; };
   out.faite.sort(function (a, b) { return (b.d || '').localeCompare(a.d || '') || a.ug.localeCompare(b.ug); });
@@ -2079,20 +2091,20 @@ var ouvert = { faite: false, prog: true, aprog: true, proj: true };
 function pageVts() {
   if (typeof ME === 'undefined' || !ME || ME.role === 'ouvrier') return go('#/home');
   try { title('🏁 VTS faites / à faire'); } catch (e) { }
-  var C = classer(), td = auj(), retard = C.aprog.concat(C.prog, C.proj).filter(function (o) { return o.lim && o.d > o.lim; }).length;
+  var C = classer(), td = auj(), retard = C.aprog.concat(C.prog, C.proj).filter(function (o) { return o.lim && o.d && o.d > o.lim; }).length;
   var sec = function (k, ic, t, sous, L, cols, coul) {
     return '<div class="card" style="border-left:5px solid ' + coul + '"><div class="row" style="cursor:pointer" data-vx="' + k + '"><h3 class="grow" style="margin:0">' + ic + ' ' + t + ' (' + L.length + ')</h3><span class="small">' + kE(som(L)) + ' ' + (ouvert[k] ? '▲' : '▼') + '</span></div><div class="small mut">' + sous + '</div>' +
       '<div style="margin-top:6px;display:' + (ouvert[k] ? 'block' : 'none') + '">' + table(L, cols) + '</div></div>';
   };
   var G = window.GAMMA || {}, maj = ''; try { var m = DB.params.gammaMaj && DB.params.gammaMaj.v; maj = m && (m.le || m.at || m.date) ? ' · données Gamma du ' + (typeof m.le === 'number' ? new Date(m.le).toLocaleString('fr-FR') : fr(String(m.le || m.at || m.date))) : ''; } catch (e) { }
   $('#app').innerHTML = '<div class="card" style="background:linear-gradient(135deg,#1F3864,#2F5597);color:#fff;border:0"><div class="row"><b class="grow" style="font-size:18px">🏁 VTS faites / à faire</b><span class="small" style="opacity:.85">au ' + fr(td) + E(maj) + '</span></div>' +
-    '<div class="kpis" style="margin-top:8px"><div class="kpi g"><div class="v">' + C.faite.length + '</div><div class="l">✅ VTS faites</div></div><div class="kpi"><div class="v">' + C.prog.length + '</div><div class="l">📅 programmées</div></div><div class="kpi o"><div class="v">' + C.aprog.length + '</div><div class="l">🏁 terminés, VTS à programmer</div></div><div class="kpi"><div class="v">' + C.proj.length + '</div><div class="l">🔨 en projection</div></div>' + (retard ? '<div class="kpi r"><div class="v">' + retard + '</div><div class="l">⚠️ VTS prévue après la limite</div></div>' : '') + '</div>' +
+    '<div class="kpis" style="margin-top:8px"><div class="kpi g"><div class="v">' + C.faite.length + '</div><div class="l">✅ VTS faites</div></div><div class="kpi"><div class="v">' + C.prog.length + '</div><div class="l">📅 programmées</div></div><div class="kpi o"><div class="v">' + C.aprog.length + '</div><div class="l">🏁 terminés, VTS à programmer</div></div><div class="kpi"><div class="v">' + C.proj.length + '</div><div class="l">🔨 travaux pas finis</div></div>' + (retard ? '<div class="kpi r"><div class="v">' + retard + '</div><div class="l">⚠️ VTS prévue après la limite</div></div>' : '') + '</div>' +
     '<div class="small" style="opacity:.9;margin-top:6px">Mis à jour chaque jour par le bouton « 🔄 Gamma → Évolud » (dates de VTS, RDV, fin de travaux, étapes Réalisation / Réception).</div>' +
     '<div class="row noprint" style="margin-top:8px"><button type="button" class="btn sm" id="vxXl" style="background:#fff;color:#1F3864">⬇️ Excel</button><a class="btn sm sec" href="#/avts">🏁 Terminés (tâches de l\'appli)</a></div></div>' +
-    sec('aprog', '🏁', 'Travaux terminés → VTS à programmer', 'Travaux finis (Gamma ou tâches de l\'appli), VTS ni faite ni programmée. Date projetée = fin des travaux + 5 jours ouvrés.', C.aprog,
-      [cUg, cAd, ['Fin des travaux', function (o) { return fr(o.fin) || '–'; }], ['VTS projetée', function (o) { return '<b>' + fr(o.d) + '</b>'; }], cLim, ['Pourquoi', function (o) { return '<span class="mut">' + E(o.pq) + '</span>'; }], cMt], 'var(--orange,#e8892b)') +
+    sec('aprog', '🏁', 'Travaux terminés → VTS à programmer', 'Uniquement les logements dont TOUS les travaux prévus sont finis (toutes les tâches Évolud terminées ; sans tâche : étape Réalisation « Ok » dans Gamma). VTS ni faite ni programmée. La colonne Preuve dit pourquoi.', C.aprog,
+      [cUg, cAd, ['Fin des travaux', function (o) { return fr(o.fin) || '–'; }], ['VTS projetée', function (o) { return '<b>' + fr(o.d) + '</b>'; }], cLim, ['Preuve', function (o) { return '<span class="mut">' + E(o.pq) + '</span>'; }], cMt], 'var(--orange,#e8892b)') +
     sec('prog', '📅', 'VTS programmées', 'RDV de VTS à venir dans le planning Gamma.', C.prog, [cUg, cAd, ['RDV VTS', function (o) { return '<b>' + fr(o.d) + '</b>' + (o.h && o.h !== '00:00' ? ' ' + E(o.h) : ''); }], cLim, cMt], 'var(--blue,#2F5597)') +
-    sec('proj', '🔨', 'Projection : travaux en cours ou planifiés', 'Fin des travaux prévue dans Gamma → VTS projetée 5 jours ouvrés après.', C.proj, [cUg, cAd, ['Travaux', function (o) { return (o.deb ? fr(o.deb) + ' → ' : '→ ') + fr(o.fin); }], ['VTS projetée', function (o) { return '<b>' + fr(o.d) + '</b>'; }], cLim, cMt], '#8a96a8') +
+    sec('proj', '🔨', 'Travaux pas encore finis', 'Au moins une tâche encore ouverte (ou Réalisation pas « Ok » dans Gamma). VTS projetée = fin prévue + 5 jours ouvrés ; « fin dépassée » = la date prévue est passée mais les travaux ne sont pas finis.', C.proj, [cUg, cAd, ['Travaux', function (o) { return (o.deb ? fr(o.deb) + ' → ' : '→ ') + (fr(o.fin) || '?') + (o.depasse ? '<br><b style="color:var(--red,#C00000)">fin dépassée</b>' : ''); }], ['VTS projetée', function (o) { return o.d ? '<b>' + fr(o.d) + '</b>' : '<span class="mut">à recaler</span>'; }], cLim, ['Preuve', function (o) { return '<span class="mut">' + E(o.pq) + '</span>'; }], cMt], '#8a96a8') +
     sec('faite', '✅', 'VTS faites', 'Date de VTS (appli, Gamma ou planning Excel). AR = avec réserves.', C.faite, [cUg, cAd, ['VTS le', function (o) { return o.d ? '<b>' + fr(o.d) + '</b>' : '<span class="mut">date non connue</span>'; }], ['Réserves', function (o) { return o.ar ? '<span style="color:var(--orange,#e8892b)">AR' + (o.nRes ? ' · ' + o.nRes + ' ouverte(s)' : '') + '</span>' : 'SR'; }], ['Source', function (o) { return '<span class="mut">' + E(o.src) + '</span>'; }], cMt], 'var(--green,#2e7d32)');
   document.querySelectorAll('[data-vx]').forEach(function (h) { h.onclick = function () { ouvert[h.dataset.vx] = !ouvert[h.dataset.vx]; pageVts(); }; });
   document.getElementById('vxXl').onclick = function () { excel(C); };
@@ -2101,7 +2113,7 @@ function excel(C) {
   var W = window.EvoludDiagTaches && EvoludDiagTaches.classeur; if (!W) { try { toast('Export indisponible'); } catch (e) { } return; }
   var L = function (k, lib, L0) { return L0.map(function (o) { return [lib, CHN[o.ch] || o.ch || '', +o.ug || o.ug, o.a, o.v, o.fin ? fr(o.fin) : '', o.d ? fr(o.d) : '', o.lim ? fr(o.lim) : '', k === 'faite' ? (o.ar ? 'AR' : 'SR') : '', o.pq || o.src || '', Math.round((o.mt || 0) * 100) / 100]; }); };
   var H = [['Catégorie', 'Chantier', 'UG', 'Adresse', 'Ville', 'Fin des travaux', 'Date VTS (faite / RDV / projetée)', 'VTS au plus tard', 'Réserves', 'Détail', 'Montant €']];
-  var rows = H.concat(L('aprog', 'Terminé → VTS à programmer', C.aprog), L('prog', 'VTS programmée', C.prog), L('proj', 'Projection (travaux en cours)', C.proj), L('faite', 'VTS faite', C.faite));
+  var rows = H.concat(L('aprog', 'Terminé → VTS à programmer', C.aprog), L('prog', 'VTS programmée', C.prog), L('proj', 'Travaux pas finis', C.proj), L('faite', 'VTS faite', C.faite));
   var b = W([['VTS', rows, [24, 10, 9, 28, 20, 13, 18, 14, 9, 30, 11]]]);
   var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'VTS_faites_et_a_faire_' + auj() + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
 }
@@ -2112,7 +2124,7 @@ function carteAccueil() {
     if (!/^#\/(home)?$/.test(location.hash || '#/home') || document.getElementById('vxHome')) return;
     var app = document.getElementById('app'); if (!app || !app.firstElementChild) return;
     var C = classer();
-    var h = '<div class="card" id="vxHome" style="cursor:pointer" onclick="location.hash=\'#/vtsx\'"><div class="row"><b class="grow">🏁 VTS</b><span class="small">✅ <b>' + C.faite.length + '</b> faites · 📅 <b>' + C.prog.length + '</b> programmées · <b style="color:var(--orange,#e8892b)">🏁 ' + C.aprog.length + ' à programmer</b> · 🔨 ' + C.proj.length + ' en projection ›</span></div></div>';
+    var h = '<div class="card" id="vxHome" style="cursor:pointer" onclick="location.hash=\'#/vtsx\'"><div class="row"><b class="grow">🏁 VTS</b><span class="small">✅ <b>' + C.faite.length + '</b> faites · 📅 <b>' + C.prog.length + '</b> programmées · <b style="color:var(--orange,#e8892b)">🏁 ' + C.aprog.length + ' à programmer</b> · 🔨 ' + C.proj.length + ' travaux pas finis ›</span></div></div>';
     var ref = document.getElementById('dgtHome') || document.getElementById('cosHome'); if (ref) ref.insertAdjacentHTML('afterend', h); else app.insertAdjacentHTML('afterbegin', h);
   } catch (e) { console.warn('carte VTS', e); }
 }
