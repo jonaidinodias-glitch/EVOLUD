@@ -131,7 +131,14 @@ function run() {
     L = x;
     var ugs = Object.keys(L).filter(function (ug) { return !/termin|ok$|effectu|valid/i.test(L[ug].P[3] || ''); });   // pas encore réceptionnés
     // page Dossier relue toutes les 20 h tant qu'il n'y a pas de rapport, tous les 5 jours sinon
-    var todo = ugs.filter(function (ug) { var c = cache.d[ug]; if (!c) return true; var age = now - (c.at || 0); return age > ((c.u && c.u.length) ? 5 * 864e5 : 20 * 3600e3); });
+    /* v6.38 : on reprend d'abord les liens « amiante » des pages Dossier déjà lues par la mise à jour principale (mémoire evolud_loc_cache_v4) */
+    var lc = {}; try { lc = JSON.parse(localStorage.getItem('evolud_loc_cache_v4') || '{}') || {}; } catch (e) { }
+    ugs.forEach(function (ug) { var c = lc[ug], D = c && c.v && c.v[3], cd = cache.d[ug]; if (!D || !D.docs || (cd && (cd.at || 0) >= (c.at || 0))) return;
+      var u = D.docs.filter(function (d) { return /fichiers\/amiante\//i.test(d[1]) || (/amiante/i.test(d[0]) && /\.pdf$/i.test(d[1]) && !/plomb/i.test(d[0])); }).map(function (d) { return location.origin + '/' + String(d[1]).replace(/^\.?\//, ''); });
+      cache.d[ug] = { at: c.at || now, u: u }; });
+    /* page Dossier relue : sans rapport amiante tous les 3 jours, avec rapport tous les 30 jours ; 120 pages au plus par passage */
+    var todo = ugs.filter(function (ug) { var c = cache.d[ug]; if (!c) return true; var age = now - (c.at || 0); return age > ((c.u && c.u.length) ? 30 * 864e5 : 3 * 864e5); })
+      .sort(function (a, b) { return ((cache.d[a] || {}).at || 0) - ((cache.d[b] || {}).at || 0); }).slice(0, 120);
     msg('Pages Dossier : ' + todo.length + ' à relire (' + (ugs.length - todo.length) + ' déjà à jour)…');
     return pool(todo, 4, function (ug) { return liensAmiante(L[ug].id); }, function (d, n) { msg('☢️ Recherche des rapports amiante : <b>' + d + ' / ' + n + '</b>'); }).then(function (D) {
       Object.keys(D).forEach(function (ug) { if (D[ug]) cache.d[ug] = { at: now, u: D[ug] }; }); garder();
@@ -168,5 +175,16 @@ function run() {
     });
   }).catch(function (e) { msg('⚠️ Diags amiante : ' + (e && e.message || e)); });
 }
-setTimeout(run, 2500);
+/* v6.38 : déjà envoyé aujourd'hui (par n'importe quel appareil) → on ne refait pas, sauf si on le demande */
+function dejaFait() {
+  var mn = new Date(); mn.setHours(0, 0, 0, 0);
+  return api({ action: 'sync', since: mn.getTime(), records: [] }).then(function (j) {
+    var m = (j.records || []).filter(function (x) { return x.c === 'params' && x.id === 'gdaMeta' && x.data && x.data.v && x.data.v.le >= mn.getTime(); })[0];
+    return m ? m.data.v : null; }).catch(function () { return null; });
+}
+setTimeout(function () { dejaFait().then(function (v) {
+  if (!v) return run();
+  msg('✅ Diags amiante déjà traités aujourd\'hui à ' + new Date(v.le).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + (v.par ? ' par ' + v.par : '') + '. <a href="#" id="gda-re">Refaire quand même</a>');
+  var a = document.getElementById('gda-re'); if (a) a.onclick = function (e) { e.preventDefault(); run(); };
+}); }, 2500);
 })();

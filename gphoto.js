@@ -104,9 +104,14 @@ function run() {
     L = x;
     // VTE faite (conception OK) ou au-delà ; logements entièrement « Terminé » relus au plus tous les 30 jours, les autres toutes les 20 h
     var ugs = Object.keys(L).filter(function (ug) { return L[ug].P.slice(1).some(function (p) { return /^ok$|cours|termin|valid|r[ée]alis|effectu/i.test(p); }); });
-    var todo = ugs.filter(function (ug) { var c = cache[ug]; if (!c) return true; var age = now - (c.at || 0);
-      var fini = c.l && c.l.length && c.l.every(function (l) { return /termin/i.test(l[1]); });
-      return age > (fini ? 30 * 864e5 : 20 * 3600e3); });
+    /* v6.38 : on ne relit chaque jour que les logements où des travaux sont en cours (étape Réalisation en cours) ;
+       travaux pas commencés : 1 fois par semaine ; travaux finis ou réceptionnés : 1 fois par mois ; 150 pages au plus par passage */
+    var etat = function (ug) { var P = L[ug].P || [], r = String(P[2] || ''), rc = String(P[3] || '');
+      if (/^ok$|termin|valid|effectu|r[ée]alis/i.test(rc) || /^ok$|termin|valid|effectu/i.test(r)) return 'fini'; if (/cours|d[ée]marr|planif/i.test(r)) return 'cours'; return 'avant'; };
+    var todo = ugs.filter(function (ug) { var c = cache[ug]; if (!c) return true; var age = now - (c.at || 0), e = etat(ug);
+      var fini = e === 'fini' || (c.l && c.l.length && c.l.every(function (l) { return /termin/i.test(l[1]); }));
+      return age > (fini ? 30 * 864e5 : e === 'cours' ? 20 * 3600e3 : 7 * 864e5); });
+    todo.sort(function (a, b) { var o = { cours: 0, avant: 1, fini: 2 }; return (o[etat(a)] - o[etat(b)]) || ((cache[a] || {}).at || 0) - ((cache[b] || {}).at || 0); }); todo = todo.slice(0, 150);
     ugs.forEach(function (ug) { if (todo.indexOf(ug) < 0 && cache[ug] && cache[ug].l) R[ug] = { t: cache[ug].at, l: cache[ug].l }; });
     msg('Pages Travaux : ' + todo.length + ' à lire (' + (ugs.length - todo.length) + ' déjà à jour)…');
     return pool(todo, 5, function (ug) { return lireUG(L[ug].id); }, function (d, n) { msg('Pages Travaux : <b>' + d + ' / ' + n + '</b>'); });
@@ -127,5 +132,16 @@ function run() {
     });
   }).catch(function (e) { msg('⚠️ Photos de travaux : ' + (e && e.message || e)); });
 }
-setTimeout(run, 1500);
+/* v6.38 : déjà envoyé aujourd'hui (par n'importe quel appareil) → on ne refait pas, sauf si on le demande */
+function dejaFait() {
+  var mn = new Date(); mn.setHours(0, 0, 0, 0);
+  return api({ action: 'sync', since: mn.getTime(), records: [] }).then(function (j) {
+    var m = (j.records || []).filter(function (x) { return x.c === 'params' && x.id === 'gphMeta' && x.data && x.data.v && x.data.v.le >= mn.getTime(); })[0];
+    return m ? m.data.v : null; }).catch(function () { return null; });
+}
+setTimeout(function () { dejaFait().then(function (v) {
+  if (!v) return run();
+  msg('✅ Photos déjà envoyées aujourd\'hui à ' + new Date(v.le).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + (v.par ? ' par ' + v.par : '') + '. <a href="#" id="gph-re">Refaire quand même</a>');
+  var a = document.getElementById('gph-re'); if (a) a.onclick = function (e) { e.preventDefault(); run(); };
+}); }, 1500);
 })();

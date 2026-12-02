@@ -2125,3 +2125,49 @@ var t0 = null;
 });
 window.EvoludVTS = { classer: classer };
 })();
+
+/* Évolud – 👤 locataire de Gamma dans la fiche VTE + 🆕 nouveautés Gamma du jour (v1.0) · fait par Saïd OUFQIR
+ * 1) Fiche VTE (#/vte/UG) : si « Locataire » ou « Téléphone » est vide, on le remplit avec ce que le bouton Gamma a lu sur la page
+ *    Dossier (nom, prénom, téléphone). Une petite mention « repris de Gamma » s'affiche ; rien n'est écrasé, et c'est enregistré
+ *    avec la VTE (brouillon ou validation), comme une saisie à la main.
+ * 2) Accueil : carte « 🆕 Nouveautés Gamma » = ce que le dernier passage du bouton Gamma a trouvé de nouveau (étapes, RDV VTE,
+ *    travaux, VTS, bons de commande, locataires), d'après gammaMaj.v.nouv.
+ */
+(function () {
+'use strict';
+if (window.__evLoc) return; window.__evLoc = 1;
+var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var telFr = function (t) { t = String(t || '').replace(/[^\d+]/g, ''); if (/^33\d{9}$/.test(t)) t = '0' + t.slice(2); if (/^\+33\d{9}$/.test(t)) t = '0' + t.slice(3); return /^0\d{9}$/.test(t) ? t.replace(/(\d{2})(?=\d)/g, '$1 ').trim() : t; };
+function locGamma(ug) { try { var g = (window.GAMMA || {})[ug], L = g && g.loc; if (!L) return null; return { nom: String(L[0] || '').trim(), tel: telFr(L[1]), mail: String(L[2] || '').trim() }; } catch (e) { return null; } }
+function remplirVte() {
+  var m = String(location.hash).match(/^#\/vte\/(\d{5,7})/); if (!m) return;
+  var ln = document.getElementById('ln'), lt = document.getElementById('lt'); if (!ln || !lt || ln.dataset.gl) return;
+  ln.dataset.gl = '1';
+  var g = locGamma(m[1]); if (!g || (!g.nom && !g.tel)) return;
+  var mis = [];
+  if (!ln.value.trim() && g.nom) { ln.value = g.nom; mis.push('nom'); }
+  if (!lt.value.trim() && g.tel) { lt.value = g.tel; mis.push('téléphone'); }
+  if (!mis.length) return;
+  var p = ln.closest('.row') || ln.parentNode;
+  if (p) p.insertAdjacentHTML('afterend', '<div class="small" id="glNote" style="margin:4px 0;padding:5px 8px;border-radius:8px;background:#e8f0fb;color:#1F3864">👤 ' + mis.join(' et ') + ' du locataire repris de Gamma' + (g.mail ? ' · ✉️ ' + E(g.mail) : '') + ' : vérifie avec le locataire, c\'est enregistré avec la VTE.</div>');
+}
+function carteNouv() {
+  try {
+    if (typeof ME === 'undefined' || !ME || ME.role === 'ouvrier') return;
+    if (!/^#\/(home)?$/.test(location.hash || '#/home') || document.getElementById('gnHome')) return;
+    var app = document.getElementById('app'); if (!app || !app.firstElementChild) return;
+    var v = DB.params && DB.params.gammaMaj && DB.params.gammaMaj.v; if (!v || !Array.isArray(v.nouv)) return;
+    var N = v.nouv, quand = (v.date ? v.date.split('-').reverse().join('/') : '') + (v.heure ? ' à ' + v.heure : '');
+    var h = '<div class="card" id="gnHome"><div class="row" style="cursor:pointer" id="gnT"><b class="grow">🆕 Nouveautés Gamma</b><span class="small">' + (N.length ? '<b>' + N.length + '</b> logement(s) · ' : 'rien de nouveau · ') + E(quand) + (N.length ? ' ▼' : '') + '</span></div>' +
+      (N.length ? '<div id="gnL" class="small" style="display:none;max-height:300px;overflow:auto;margin-top:6px;line-height:1.55">' + N.map(function (x) { var u = (x.match(/^(?:🆕\s*)?(\d{5,7})/) || [])[1]; return u ? '<a href="#/logement/' + u + '">' + E(x) + '</a>' : E(x); }).join('<br>') + '</div>' : '') + '</div>';
+    var ref = document.getElementById('vxHome') || document.getElementById('dgtHome') || document.getElementById('cosHome'); if (ref) ref.insertAdjacentHTML('afterend', h); else app.insertAdjacentHTML('afterbegin', h);
+    var t = document.getElementById('gnT'), l = document.getElementById('gnL'); if (t && l) t.onclick = function () { l.style.display = l.style.display === 'none' ? 'block' : 'none'; };
+  } catch (e) { console.warn('nouveautés Gamma', e); }
+}
+var t0 = null;
+(window.EVX_READY || Promise.resolve()).then(function () {
+  (function attendre() { var app = document.getElementById('app'); if (!app) return setTimeout(attendre, 500);
+    new MutationObserver(function () { clearTimeout(t0); t0 = setTimeout(function () { remplirVte(); carteNouv(); }, 250); }).observe(app, { childList: true, subtree: true }); remplirVte(); carteNouv(); })();
+});
+window.EvoludLocGamma = { locGamma: locGamma };
+})();

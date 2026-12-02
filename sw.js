@@ -1,5 +1,5 @@
 /* Évolud – cache hors ligne · conçu et développé par Saïd OUFQIR */
-const C = 'evolud-v637', IMG = 'evolud-img';
+const C = 'evolud-v639', IMG = 'evolud-img';
 const FILES = ['./', 'index.html', 'boot.js', 'idx.js', 'data.js.enc', 'lib.js.enc', 'plan.js.enc', 'app.js.enc', 'diags.js.enc', 'charge.js.enc', 'mt.js.enc', 'fin.js.enc', 'opr.js.enc', 'cr.js.enc', 'ajout.js.enc', 'v52.js.enc', 'v53.js.enc', 'v54.js.enc', 'v55.js.enc', 'ops.js.enc', 'pen.js.enc', 'etat.js.enc', 'gam.js.enc', 'pano.js.enc', 'vr.js.enc', 'proteg.js.enc', 'm6.js.enc', 'outils.js.enc', 'v6.js.enc', 'guide.js', 'scen.js', 'logi.js', 'diagam.js', 'logistique.html', 'indices.html', 'erbm.html', 'plans.json.enc', 'plans2.json.enc', 'manifest.json', 'icon-192.png', 'icon-512.png'];  // v5.8.0 : fichiers chiffrés
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => Promise.allSettled(FILES.map(f => c.add(f)))).then(() => self.skipWaiting())); });  // v5.31.3 : un fichier manquant ne bloque plus l'installation
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C && k !== IMG).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -22,6 +22,7 @@ self.addEventListener('fetch', e => {
   e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => { if (r.ok && !r.redirected && r.type === 'basic') { const cp = r.clone(); caches.open(C).then(c => c.put(e.request, cp)); return r; } return caches.match(e.request).then(m => m || r); })  /* v5.7.3 : on ne met jamais en cache une page de connexion, une redirection ou une erreur */.catch(() => caches.match(e.request).then(r => r || caches.match('index.html'))));
 });
 
+// v6.39 : locataire Gamma dans la fiche VTE + nouveautés Gamma – fait par Saïd
 // v6.37 : écran 🏁 VTS faites / à faire (projection) – fait par Saïd
 // v6.36 : plus aucune mention ERBM dans Évolud (bouton ERBM retiré) – fait par Saïd
 // v6.35 : diags amiante récupérés par le bouton Gamma (gdiag.js + diagcore.js) – fait par Saïd
