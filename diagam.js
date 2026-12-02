@@ -2171,3 +2171,277 @@ var t0 = null;
 });
 window.EvoludLocGamma = { locGamma: locGamma };
 })();
+
+/* Évolud – 💡 VTE assistée : prestations habituelles des logements similaires + ⚡ saisie rapide en une phrase (v1.0) · fait par Saïd OUFQIR
+ * Idées reprises (en vrai) d'une maquette concurrente : dans la fiche VTE (#/vte/UG), au-dessus de « Prestations à réaliser » :
+ *  1) 💡 Logements similaires : à partir des VTE déjà faites dans Évolud, même scénario (sinon même ville), on affiche les
+ *     prestations relevées le plus souvent (x / n logements) et la quantité habituelle (médiane) pour les tâches à quantité.
+ *     Bouton « Cocher les habituelles » : met « À faire » sur ces prestations si elles sont encore vides (rien n'est décoché).
+ *     Les quantités habituelles s'affichent en gris dans les cases vides (indication seulement, rien n'est rempli à ta place).
+ *  2) ⚡ Saisie rapide : « 2 trappes BP, mur froid RDC 14 m², VMC, rampant escalier » (clavier ou dictée 🎤 de l'iPhone) →
+ *     coche les prestations reconnues et remplit les quantités (m², ml, u) ; ce qui n'est pas compris est listé.
+ * Ne fait qu'appuyer sur les boutons existants de la fiche et remplir ses cases : l'enregistrement reste celui de la VTE.
+ */
+(function () {
+'use strict';
+if (window.__evVtePlus) return; window.__evVtePlus = 1;
+var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var nrm = function (s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9²]+/g, ' ').trim(); };
+var fr = function (v) { return String(Math.round(v * 100) / 100).replace('.', ','); };
+var ACTIF = /^(a_faire|fait|dp)$/;
+function prests() { try { return (SEED.prestations || []).map(function (p) { return p.n; }); } catch (e) { return []; } }
+function unite(pr) { try { var N = window.EVO_V623 && EVO_V623.NP; var p = N && N.filter(function (x) { return x.n === pr; })[0]; return p ? p.u : ''; } catch (e) { return ''; } }
+function med(a) { a = a.filter(function (x) { return x != null && isFinite(x); }).sort(function (x, y) { return x - y; }); if (!a.length) return null; var m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; }
+
+/* ---------- 1) logements similaires ---------- */
+function similaires(ug) {
+  var l = {}; try { l = log(ug) || {}; } catch (e) { }
+  var V = []; try { V = Object.values(DB.vtes || {}).filter(function (v) { return v && !v.deleted && v.ug && String(v.ug) !== String(ug) && v.prest && Object.keys(v.prest).some(function (k) { return ACTIF.test(v.prest[k]); }); }); } catch (e) { }
+  var sc = String(l.s || ''), ville = nrm(l.v), base = 'même scénario ' + sc;
+  var S = sc ? V.filter(function (v) { var x = {}; try { x = log(v.ug) || {}; } catch (e) { } return String(x.s || '') === sc; }) : [];
+  if (S.length < 3 && ville) { S = V.filter(function (v) { var x = {}; try { x = log(v.ug) || {}; } catch (e) { } return nrm(x.v) === ville; }); base = 'même ville'; }
+  if (S.length < 3) return null;
+  var C = {}, Q = {};
+  S.forEach(function (v) { var vq = {}; try { vq = (log(v.ug) || {}).vq || {}; } catch (e) { }
+    Object.keys(v.prest).forEach(function (k) { if (!ACTIF.test(v.prest[k])) return; C[k] = (C[k] || 0) + 1; if (vq[k] && vq[k].q != null) (Q[k] = Q[k] || []).push(+vq[k].q); }); });
+  var L = Object.keys(C).map(function (k) { return { n: k, c: C[k], q: Q[k] ? med(Q[k]) : null, u: unite(k) }; }).filter(function (x) { return x.c / S.length >= 0.4; }).sort(function (a, b) { return b.c - a.c; });
+  return { n: S.length, base: base, L: L };
+}
+function seg(pr) { try { return document.querySelector('.seg[data-n="' + CSS.escape(pr) + '"]'); } catch (e) { return null; } }
+function cocher(pr) { var s = seg(pr); if (!s) return false; if (s.querySelector('button.on[data-v]:not([data-v=""])')) return false; var b = s.querySelector('button[data-v="a_faire"]'); if (!b) return false; b.click(); return true; }
+function qte(pr, v) { try { var box = document.querySelector('[data-vq="' + CSS.escape(pr) + '"]'), i = box && box.querySelector('[data-vqq]'); if (!i) return false; i.value = fr(v); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); return true; } catch (e) { return false; } }
+
+/* ---------- 2) saisie rapide ---------- */
+var SYN = [[/30\s*[x*]?\s*30/, '30x30'], [/\brempl|remplac/, 'rempl'], [/\bvmc\b/, 'vmc'], [/\bvmr\b/, 'vmr'], [/\bsdb\b|salle de bain/, 'sdb'], [/\bpe\b|porte d entree/, 'pe'], [/porte fenetre|\bpf\b/, 'porte fenetre'], [/menuiseries?\b/, 'mext'],
+  [/murs? froids?/, 'mur froid'], [/\brdc\b|bas\b/, 'rdc'], [/etage|haut\b/, 'etage'], [/radiateurs?/, 'radiateurs'], [/devoiement|devoyer/, 'devoiement'], [/trappes?/, 'trappes'], [/soufflage|souffler|insuffl/, 'soufflage'], [/rampants?/, 'rampant'], [/detalonn/, 'detalonnage'], [/combles?/, 'combles'], [/plancher/, 'plancher'], [/main courante/, 'main courante'], [/garde corps/, 'garde corps']];
+function reconnaitre(seg0, P) {
+  var t = ' ' + nrm(seg0) + ' ', mots = [];
+  SYN.forEach(function (s) { if (s[0].test(t)) mots.push(s[1]); });
+  t.split(' ').filter(function (w) { return w.length >= 3 && !/^\d/.test(w) && ['les', 'des', 'une', 'pour', 'avec', 'dans', 'sur', 'faire', 'creation'].indexOf(w) < 0; }).forEach(function (w) { mots.push(w); });
+  var best = null, bs = 0;
+  P.forEach(function (p) { var n = ' ' + nrm(p) + ' ', sc = 0; mots.forEach(function (m) { if (n.indexOf(' ' + m + ' ') >= 0 || n.indexOf(' ' + m) >= 0) sc += m.length; });
+    if (/\bbp\b/.test(t) && /\bbp\b/.test(n)) sc += 3; if (/\bbs\b/.test(t) && /\bbs\b/.test(n)) sc += 3; if (/\bbp\b/.test(t) && /\bbs\b/.test(n) && !/\bbp\b/.test(n)) sc -= 5; if (/\bbs\b/.test(t) && /\bbp\b/.test(n) && !/\bbs\b/.test(n)) sc -= 5;
+    if (sc > bs) { bs = sc; best = p; } });
+  return bs >= 4 ? best : null;
+}
+function rapide(txt) {
+  var P = prests().filter(function (p) { return seg(p); }), ok = [], ko = [];
+  String(txt || '').split(/[,;\n]+|\s+et\s+|\s+puis\s+/i).map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (s) {
+    var pr = reconnaitre(s, P); if (!pr) { ko.push(s); return; }
+    var m = s.replace(/(\d+)[,.](\d+)/g, '$1.$2').match(/(\d+(?:\.\d+)?)\s*(m²|m2|ml|m\b|u\b)?/i), q = m ? +m[1] : null, u = unite(pr), info = '';
+    cocher(pr);
+    if (q != null && u) { if (qte(pr, q)) info = ' = ' + fr(q) + ' ' + u; }
+    else if (q != null && q > 1) info = ' (×' + q + ' : à noter dans les quantités / remarques)';
+    ok.push((window.prestLabel ? prestLabel(pr) : pr) + info);
+  });
+  return { ok: ok, ko: ko };
+}
+
+/* ---------- carte dans la fiche VTE ---------- */
+function brancher() {
+  var m = String(location.hash).match(/^#\/vte\/(\d{5,7})/); if (!m || document.getElementById('vpBox')) return;
+  var h3 = [].slice.call(document.querySelectorAll('#app .card h3')).filter(function (x) { return /Prestations à réaliser/.test(x.textContent); })[0]; if (!h3) return;
+  var ug = m[1], S = similaires(ug), card = h3.closest('.card');
+  var html = '<div class="card" id="vpBox" style="border-left:5px solid #2F5597"><h3>⚡ VTE assistée</h3>' +
+    '<label>Saisie rapide (tape ou dicte avec le 🎤 du clavier)</label><textarea id="vpTxt" rows="2" placeholder="ex. 2 trappes BP, mur froid RDC 14 m², VMC, rampant escalier, radiateurs 3"></textarea>' +
+    '<div class="row" style="margin-top:6px"><button type="button" class="btn sm" id="vpGo">⚡ Appliquer</button></div><div id="vpRes" class="small" style="margin-top:6px"></div>';
+  if (S && S.L.length) {
+    html += '<div style="margin-top:10px;border-top:1px solid var(--line,#e3e7ee);padding-top:8px"><b>💡 Habituel sur les logements similaires</b> <span class="small mut">(' + S.n + ' VTE, ' + E(S.base) + ')</span><div class="small" style="margin-top:4px;line-height:1.6">' +
+      S.L.map(function (x) { return '• ' + E(window.prestLabel ? prestLabel(x.n) : x.n) + ' <span class="mut">' + x.c + '/' + S.n + '</span>' + (x.q != null && x.u ? ' · <b>≈ ' + fr(x.q) + ' ' + x.u + '</b>' : ''); }).join('<br>') +
+      '</div><div class="row" style="margin-top:6px"><button type="button" class="btn sm sec" id="vpHab">✔ Cocher les habituelles</button></div><div class="small mut">Seules les prestations encore vides sont mises « À faire ». Vérifie sur place.</div></div>';
+  } else html += '<div class="small mut" style="margin-top:8px">💡 Pas encore assez de VTE similaires pour proposer les prestations habituelles.</div>';
+  card.insertAdjacentHTML('beforebegin', html + '</div>');
+  document.getElementById('vpGo').onclick = function () { var r = rapide(document.getElementById('vpTxt').value);
+    document.getElementById('vpRes').innerHTML = (r.ok.length ? '✔ ' + r.ok.map(E).join(' · ') : '') + (r.ko.length ? '<br><span style="color:var(--orange,#e8892b)">❓ pas compris : ' + r.ko.map(E).join(' · ') + '</span>' : '') || 'Rien de reconnu.';
+    if (r.ok.length) document.getElementById('vpTxt').value = r.ko.join(', '); };
+  var hb = document.getElementById('vpHab'); if (hb) hb.onclick = function () { var n = 0; S.L.forEach(function (x) { if (cocher(x.n)) n++; }); try { toast(n ? n + ' prestation(s) cochée(s) « À faire »' : 'Elles étaient déjà renseignées'); } catch (e) { } };
+  if (S) S.L.forEach(function (x) { if (x.q == null || !x.u) return; try { var i = document.querySelector('[data-vq="' + CSS.escape(x.n) + '"] [data-vqq]'); if (i && !i.value) i.placeholder = 'habituel ≈ ' + fr(x.q); } catch (e) { } });
+}
+var t0 = null;
+(window.EVX_READY || Promise.resolve()).then(function () {
+  (function attendre() { var app = document.getElementById('app'); if (!app) return setTimeout(attendre, 500);
+    new MutationObserver(function () { clearTimeout(t0); t0 = setTimeout(function () { try { brancher(); } catch (e) { console.warn('VTE assistée', e); } }, 250); }).observe(app, { childList: true, subtree: true }); })();
+});
+window.EvoludVtePlus = { similaires: similaires, reconnaitre: reconnaitre, rapide: rapide };
+})();
+
+/* Évolud – 🧰 Options : une fonction = une option, doublons masqués, accueil à la carte, 📨 Relances, 📊 Rapport de la semaine (v1.0) · fait par Saïd OUFQIR
+ * Demande de Saïd : « ajoute d'autres fonctionnalités et rebalaye ce qui est inutile, ça se répète pour rien » ; « toutes ces fonctionnalités,
+ * mais pas tout sur la même page : ce doit être des options » ; nettoyage = masquer les doublons (réversible, aucun code supprimé).
+ *  - #/options : toutes les fonctions rangées par thème, chacune ouvre son propre écran.
+ *  - Doublons masqués (redirigés vers l'écran de référence) : Terminés → VTS et Projection VTS → 🏁 VTS faites / à faire ;
+ *    Diags amiante & plomb (ancien) et Nouveaux diags Gamma (scan manuel, remplacé par le bouton Gamma) → ☢️ Diags amiante ;
+ *    anciennes versions du Planning général et de la Carte → versions actuelles. Le menu « Plus » ne propose plus ces doublons.
+ *  - Accueil à la carte : les cartes ☢️ diags du jour / 🏁 VTS / 🆕 nouveautés Gamma sont remplacées par une ligne de boutons ;
+ *    dans Options → « Personnaliser l'accueil », chaque carte de l'accueil peut être masquée ou réaffichée (mémorisé sur l'appareil).
+ *  - Nouveaux écrans : #/relances (client : bons de commande non validés, diags complémentaires ; locataires : liens SMS) et
+ *    #/hebdo (rapport de la semaine pour la direction, imprimable en PDF). Le PV de VTS signé existant (#/signer/UG) est accessible
+ *    depuis les lignes de l'écran 🏁 VTS.
+ */
+(function () {
+'use strict';
+if (window.__evOpt) return; window.__evOpt = 1;
+var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var iso = function (d) { var x = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return x.toISOString().slice(0, 10); };
+var auj = function () { try { if (typeof today === 'function') return today(); } catch (e) { } return iso(new Date()); };
+var fr = function (s) { return s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10).split('-').reverse().join('/') : (s || ''); };
+var kE = function (n) { return n ? (Math.round(n / 100) / 10).toLocaleString('fr-FR') + ' k€' : '0 k€'; };
+var peut = function () { try { return typeof ME !== 'undefined' && ME && ME.role !== 'ouvrier'; } catch (e) { return false; } };
+var annule = function (ug) { try { var X = window.EVO_XLD || {}; return (X.A || []).indexOf(String(ug)) >= 0 || /^annul/i.test(((X.D || {})[ug] || [])[0] || ''); } catch (e) { return false; } };
+var dansCh = function (ug) { try { return typeof inCh === 'function' ? inCh(ug) : true; } catch (e) { return true; } };
+var ugsCh = function () { try { return (SEED.logements || []).map(function (s) { return String(s.ug); }).filter(function (u) { return !annule(u) && dansCh(u); }); } catch (e) { return []; } };
+var lg = function (ug) { try { return log(ug) || {}; } catch (e) { return {}; } };
+
+/* ---------- 1. doublons masqués ---------- */
+var REDIR = { avts: '#/vtsx', finvts: '#/vtsx', diags18: '#/diagam', diagscan: '#/diagam', plangen_old: '#/plangen', carte_old: '#/carte' };
+function masquer() {
+  if (typeof routes === 'undefined') return false;
+  Object.keys(REDIR).forEach(function (r) { if (routes[r] && !routes[r].__redir) { var f = function () { location.hash = REDIR[r]; }; f.__redir = 1; routes[r] = f; } });
+  try { if (window.ACTIONS && ACTIONS.length) for (var i = ACTIONS.length - 1; i >= 0; i--) { var h = String((ACTIONS[i] || [])[1] || ''); if (Object.keys(REDIR).some(function (r) { return h === '#/' + r || h.indexOf('#/' + r + '?') === 0 || h.indexOf('#/' + r + '/') === 0; })) ACTIONS.splice(i, 1); } } catch (e) { }
+  try { if (window.ACTIONS && !ACTIONS.some(function (a) { return a && a[1] === '#/options'; })) ACTIONS.unshift(['🧰 Options : toutes les fonctions', '#/options', '🧰']); } catch (e) { }
+  return true;
+}
+
+/* ---------- 2. le menu Options ---------- */
+var GROUPES = [
+  ['☀️ Ma journée', [['#/journee', '📋', 'Ma journée', 'mes tâches et RDV du jour'], ['#/brief', '☀️', 'Brief du matin', 'interventions du jour par équipe'], ['#/agenda', '📅', 'Agenda des équipes', 'jours libres'], ['#/planning', '🗓️', 'Planning des RDV', '']]],
+  ['🏗️ VTE', [['#/prets', '✅', 'Prêts à démarrer', 'état des lieux'], ['#/vtejour', '📅', 'VTE par jour', ''], ['#/prepvte', '🗂️', 'VTE préparées', ''], ['#/vtex', '🔎', 'Extraction des VTE', ''], ['#/mext', '🪟', 'Plan MEXT', 'menuiseries, fabricants']]],
+  ['🏁 VTS & facturation', [['#/vtsx', '🏁', 'VTS faites / à faire', 'faites, programmées, à programmer, projection · ✍️ PV signé'], ['#/reserves', '🔧', 'Réserves & levées', ''], ['#/finances', '💶', 'Finances & pénalités', ''], ['#/bdc', '📄', 'Bons de commande', 'tout voir / télécharger']]],
+  ['☢️ Diags amiante', [['#/diagam', '☢️', 'Diags amiante', 'analyses, tableau Synt. Logements allégés'], ['#/dgmanq', '📋', 'Diags manquants', 'VTE faites sans diag'], ['#/tmur', '🛡️', 'Trappes isolation & amiante', '']]],
+  ['📨 Relances & locataires', [['#/relances', '📨', 'Relances', 'client : bons de commande, diags complémentaires'], ['#/smsauto', '📲', 'SMS automatiques', ''], ['#/rdvloc', '📲', 'RDV locataire en 1 SMS', ''], ['#/locataires', '📞', 'Suivi locataires', ''], ['#/courriers', '✉️', 'Courriers types', '']]],
+  ['📊 Pilotage & direction', [['#/hebdo', '📊', 'Rapport de la semaine', 'PDF pour la direction'], ['#/direction', '🏢', 'Vue direction', 'avancement, problèmes, chiffres'], ['#/etat', '📈', 'État du chantier', ''], ['#/radar', '📈', 'Radar de rentabilité', ''], ['#/marge', '💰', 'Chasseur de marge', ''], ['#/previsions', '🔮', 'Prévisions & risques', ''], ['#/pland', '🗺️', 'Plan dynamique', '']]],
+  ['🗓️ Planning', [['#/plangen', '📊', 'Planning général', ''], ['#/geotemp', '🚆', 'Planning chemin de fer', 'synchro planning Excel'], ['#/charge', '👷', 'Plan de charge', ''], ['#/carte', '🗺️', 'Carte vivante', '']]],
+  ['🔎 Suivi & preuves', [['#/histo', '🕓', 'Historique & preuves', ''], ['#/cr', '📄', 'Compte rendu de chantier', ''], ['#/messages', '📣', 'Messages', ''], ['#/gammabtn', '🔄', 'Bouton Gamma', ''], ['#/exports', '⬇️', 'Exports', '']]]
+];
+function pageOptions(a, q) {
+  if (!peut()) return go('#/home');
+  try { title('🧰 Options'); } catch (e) { }
+  var ok = function (h) { var r = h.slice(2).split(/[/?]/)[0]; return typeof routes !== 'undefined' && routes[r]; };
+  var html = '<div class="card" style="border-left:5px solid #2F5597"><h3>🧰 Options</h3><div class="small mut">Chaque fonction a son propre écran. Les anciens doublons sont masqués.</div>' +
+    '<div class="row noprint" style="margin-top:6px"><a class="btn sm sec" href="#/options?perso=1">⚙️ Personnaliser l\'accueil</a></div></div>';
+  if (q && q.perso) html += persoHtml();
+  GROUPES.forEach(function (g) {
+    var L = g[1].filter(function (x) { return ok(x[0]); }); if (!L.length) return;
+    html += '<div class="card"><h3>' + g[0] + '</h3><div class="list">' + L.map(function (x) { return '<a class="item" href="' + x[0] + '" style="display:flex;gap:10px;align-items:center;padding:9px 4px;border-top:1px solid var(--line,#eef1f5);text-decoration:none;color:inherit"><span style="font-size:20px">' + x[1] + '</span><span class="grow"><b>' + E(x[2]) + '</b>' + (x[3] ? '<br><span class="small mut">' + E(x[3]) + '</span>' : '') + '</span><span class="mut">›</span></a>'; }).join('') + '</div></div>';
+  });
+  $('#app').innerHTML = html;
+  bindPerso();
+}
+
+/* ---------- 3. accueil à la carte ---------- */
+var KH = 'evolud_home_masque_v1';
+var masques = function () { try { return JSON.parse(localStorage.getItem(KH) || '[]') || []; } catch (e) { return []; } };
+var cleCarte = function (c) { var h = c.querySelector('h3,b,strong'); return (c.id ? '#' + c.id : '') || (h ? String(h.textContent || '').replace(/[\d\s.,:·–-]+/g, ' ').trim().slice(0, 40) : ''); };
+var nomCarte = function (c) { var h = c.querySelector('h3,b,strong'); return h ? String(h.textContent || '').trim().slice(0, 60) : (c.id || 'carte'); };
+function cartesAccueil() { var app = document.getElementById('app'); if (!app) return []; return [].slice.call(app.children).filter(function (c) { return c.classList && c.classList.contains('card') && c.id !== 'optHome'; }); }
+var DERNIERES = [];
+function accueil() {
+  if (!/^#\/(home)?$/.test(location.hash || '#/home') || !peut()) return;
+  var app = document.getElementById('app'); if (!app || !app.firstElementChild) return;
+  var M = masques();
+  ['dgtHome', 'vxHome', 'gnHome'].forEach(function (id) { var c = document.getElementById(id); if (c && c.style.display !== 'none') c.style.display = 'none'; });   // remplacées par les boutons
+  var C = cartesAccueil(); DERNIERES = C.map(function (c) { return [cleCarte(c), nomCarte(c)]; }).filter(function (x) { return x[0]; });
+  C.forEach(function (c) { var k = cleCarte(c); if (k && M.indexOf(k) >= 0 && c.style.display !== 'none') c.style.display = 'none'; });
+  if (!document.getElementById('optHome')) {
+    var n = '', v = '', d = '';
+    try { var V = window.EvoludVTS && EvoludVTS.classer(); if (V) v = ' <b style="color:var(--orange,#e8892b)">' + V.aprog.length + '</b>'; } catch (e) { }
+    try { var G = DB.params.gammaMaj && DB.params.gammaMaj.v; if (G && Array.isArray(G.nouv) && G.nouv.length) n = ' <b>' + G.nouv.length + '</b>'; } catch (e) { }
+    var h = '<div class="card noprint" id="optHome" style="padding:8px 10px"><div class="row" style="gap:6px;flex-wrap:wrap">' +
+      '<a class="btn sm" href="#/options">🧰 Options</a><a class="btn sm sec" href="#/journee">☀️ Ma journée</a><a class="btn sm sec" href="#/vtsx">🏁 VTS' + v + '</a>' +
+      '<a class="btn sm sec" href="#/diagam">☢️ Diags</a><a class="btn sm sec" href="#/relances">📨 Relances</a><a class="btn sm sec" href="#/hebdo">📊 Semaine</a>' + (n ? '<a class="btn sm sec" href="#/options?nouv=1" id="optNouv">🆕 Gamma' + n + '</a>' : '') + '</div></div>';
+    var first = app.querySelector('.card'); if (first) first.insertAdjacentHTML('afterend', h); else app.insertAdjacentHTML('afterbegin', h);
+    var nb = document.getElementById('optNouv'); if (nb) nb.onclick = function (e) { e.preventDefault(); var g = document.getElementById('gnHome'); if (g) { g.style.display = g.style.display === 'none' ? '' : 'none'; var l = document.getElementById('gnL'); if (l) l.style.display = 'block'; } };
+  }
+}
+function persoHtml() {
+  var M = masques(), L = DERNIERES.length ? DERNIERES : M.map(function (k) { return [k, k]; });
+  return '<div class="card" style="border-left:5px solid var(--orange,#e8892b)"><h3>⚙️ Personnaliser l\'accueil</h3><div class="small mut">Décoche les cartes que tu ne veux plus voir sur l\'accueil (sur cet appareil). ' + (DERNIERES.length ? '' : 'Ouvre d\'abord l\'accueil une fois pour que la liste se remplisse.') + '</div>' +
+    L.map(function (x, i) { return '<label class="row" style="gap:8px;align-items:center;margin-top:6px"><input type="checkbox" data-hk="' + E(x[0]) + '" ' + (M.indexOf(x[0]) < 0 ? 'checked' : '') + ' style="width:auto"> ' + E(x[1]) + '</label>'; }).join('') +
+    '<div class="row" style="margin-top:8px"><a class="btn sm sec" href="#/home">‹ Voir l\'accueil</a></div></div>';
+}
+function bindPerso() { document.querySelectorAll('[data-hk]').forEach(function (c) { c.onchange = function () { var M = masques(), k = c.dataset.hk, i = M.indexOf(k); if (c.checked && i >= 0) M.splice(i, 1); if (!c.checked && i < 0) M.push(k); try { localStorage.setItem(KH, JSON.stringify(M)); } catch (e) { } try { toast(c.checked ? 'Carte réaffichée' : 'Carte masquée'); } catch (e) { } }; }); }
+
+/* ---------- 4. 📨 Relances ---------- */
+function relancesData() {
+  var td = auj(), B = [], D = [], A = [];
+  ugsCh().forEach(function (ug) {
+    var l = lg(ug), v = null; try { v = vteOf(ug); } catch (e) { }
+    if (!(v && v.date && String(v.date).slice(0, 10) <= td) && !l.vte) return;
+    try { var cv = window.cmdVal && cmdVal(ug); if (cv && cv.wait) B.push({ ug: ug, a: l.a, v: l.v, d: String((v && v.date) || l.vte || '').slice(0, 10) }); } catch (e) { }
+    var dg = Object.assign({}, l.dg || {}, (v && v.diag) || {}, l.dgc || {});
+    if (dg.dp && !dg.recu) D.push({ ug: ug, a: l.a, v: l.v, d: String(dg.dp).slice(0, 10), z: dg.dpZone || '' });
+    else { var o = l.dgt || {}; if ((o.non || o.manque) && !dg.dp) A.push({ ug: ug, a: l.a, v: l.v, d: o.vte || '', n: o.manque ? 'diag absent' : o.non + ' zone(s) non diagnostiquée(s)' }); }
+  });
+  var age = function (d) { return d ? Math.round((new Date(td) - new Date(d)) / 864e5) : 0; };
+  [B, D, A].forEach(function (L) { L.forEach(function (x) { x.j = age(x.d); }); L.sort(function (a, b) { return b.j - a.j; }); });
+  return { B: B, D: D, A: A };
+}
+function mailTxt(titre, intro, L, fmt) {
+  var sig = ''; try { sig = (ME && ME.nom) || ''; } catch (e) { }
+  return { s: titre, b: 'Bonjour,\n\n' + intro + '\n\n' + L.map(fmt).join('\n') + '\n\nMerci de votre retour rapide : ces points conditionnent le démarrage des travaux et les délais du marché.\n\nCordialement,\n' + sig + '\nBouygues Bâtiment Nord-Est' };
+}
+function pageRelances() {
+  if (!peut()) return go('#/home'); try { title('📨 Relances'); } catch (e) { }
+  var R = relancesData();
+  var bloc = function (id, ic, t, sous, L, col, m) {
+    return '<div class="card"><h3>' + ic + ' ' + t + ' (' + L.length + ')</h3><div class="small mut">' + sous + '</div>' + (L.length ? '<table class="t small" style="margin-top:6px"><tr><th>UG</th><th>Adresse</th><th>' + col + '</th><th>Attente</th></tr>' +
+      L.map(function (x) { return '<tr><td><a href="#/logement/' + x.ug + '">' + x.ug + '</a></td><td>' + E(x.a || '') + (x.v ? '<br><span class="mut">' + E(x.v) + '</span>' : '') + '</td><td>' + (x.n ? E(x.n) : fr(x.d)) + (x.z ? ' · ' + E(x.z) : '') + '</td><td><b style="color:' + (x.j > 14 ? 'var(--red,#C00000)' : 'inherit') + '">' + x.j + ' j</b></td></tr>'; }).join('') + '</table>' +
+      '<div class="row noprint" style="margin-top:6px"><button type="button" class="btn sm" data-rl="' + id + '">📋 Copier le mail de relance</button><a class="btn sm sec" href="mailto:?subject=' + encodeURIComponent(m.s) + '&body=' + encodeURIComponent(m.b) + '">✉️ Ouvrir dans la messagerie</a></div>' : '<div class="small" style="margin-top:6px;color:var(--green,#2e7d32)">✔ Rien à relancer.</div>') + '</div>';
+  };
+  var MB = mailTxt('Évolud – bons de commande à valider', 'Les bons de commande des logements suivants, visités en VTE, sont en attente de validation :', R.B, function (x) { return '- UG ' + x.ug + ' – ' + (x.a || '') + ' (VTE du ' + fr(x.d) + ', en attente depuis ' + x.j + ' j)'; });
+  var MD = mailTxt('Évolud – diagnostics amiante complémentaires en attente', 'Les diagnostics amiante complémentaires suivants ont été demandés et ne nous sont pas encore parvenus :', R.D, function (x) { return '- UG ' + x.ug + ' – ' + (x.a || '') + (x.z ? ' (' + x.z + ')' : '') + ' : demandé le ' + fr(x.d) + ', soit ' + x.j + ' j'; });
+  var MA = mailTxt('Évolud – diagnostics amiante complémentaires à réaliser', 'Après analyse des repérages amiante au regard des travaux relevés en VTE, merci de faire réaliser un diagnostic complémentaire pour :', R.A, function (x) { return '- UG ' + x.ug + ' – ' + (x.a || '') + ' : ' + x.n; });
+  $('#app').innerHTML = '<div class="card" style="border-left:5px solid #2F5597"><h3>📨 Relances</h3><div class="small mut">Ce qui attend le client ou un tiers, du plus ancien au plus récent, avec le mail prêt à envoyer. Locataires : <a href="#/smsauto">📲 SMS automatiques</a> · <a href="#/rdvloc">📲 RDV en 1 SMS</a>.</div></div>' +
+    bloc('B', '📄', 'Bons de commande à valider par le client', 'VTE faite, commande pas encore validée : le délai de démarrage ne court pas.', R.B, 'VTE du', MB) +
+    bloc('D', '⏳', 'Diags complémentaires demandés, non reçus', 'Demande faite, rapport pas encore arrivé.', R.D, 'Demandé le', MD) +
+    bloc('A', '☢️', 'Diags complémentaires à demander', 'D\'après l\'analyse par tâche des VTE (zones non diagnostiquées), pas encore demandés. Détail : <a href="#/diagam">☢️ Diags amiante</a> → 📤 diags complémentaires du jour.', R.A, 'Motif', MA);
+  var M = { B: MB, D: MD, A: MA };
+  document.querySelectorAll('[data-rl]').forEach(function (b) { b.onclick = function () { var m = M[b.dataset.rl], t = m.s + '\n\n' + m.b; try { navigator.clipboard.writeText(t).then(function () { toast('📋 Mail copié'); }, function () { prompt('Copie ce texte :', t); }); } catch (e) { prompt('Copie ce texte :', t); } }; });
+}
+
+/* ---------- 5. 📊 Rapport de la semaine ---------- */
+function lundi(d) { var x = new Date(d + 'T12:00:00'), w = (x.getDay() + 6) % 7; x.setDate(x.getDate() - w); return iso(x); }
+function plus(d, n) { var x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return iso(x); }
+function pageHebdo(a, q) {
+  if (!peut()) return go('#/home'); try { title('📊 Rapport de la semaine'); } catch (e) { }
+  var td = auj(), l0 = (q && q.s) || lundi(td), d0 = l0, d1 = plus(l0, 6), dans = function (d) { d = String(d || '').slice(0, 10); return d && d >= d0 && d <= d1; };
+  var U = ugsCh(), vteS = [], vtsS = [], C = null, R = {}, pen = 0;
+  try { Object.values(DB.vtes || {}).forEach(function (v) { if (v && !v.deleted && v.ug && U.indexOf(String(v.ug)) >= 0 && dans(v.date)) vteS.push(v.ug); }); } catch (e) { }
+  try { C = window.EvoludVTS && EvoludVTS.classer(); } catch (e) { }
+  if (C) C.faite.forEach(function (o) { if (dans(o.d)) vtsS.push(o); });
+  try { FIN.previsions(FIN.agg()).rows.forEach(function (r) { R[r.ug] = r; if (U.indexOf(String(r.ug)) >= 0) pen += r.pen || 0; }); } catch (e) { }
+  var fact = vtsS.reduce(function (s, o) { return s + (o.mt || 0); }, 0);
+  var prochS = C ? C.prog.concat(C.aprog).filter(function (o) { return o.d && o.d > d1 && o.d <= plus(d1, 14); }) : [];
+  var retard = C ? C.aprog.concat(C.prog).filter(function (o) { return o.lim && o.d > o.lim; }) : [];
+  var R2 = relancesData();
+  var li = function (L, f) { return L.length ? '<ul style="margin:4px 0 0 18px;padding:0">' + L.slice(0, 40).map(function (x) { return '<li class="small">' + f(x) + '</li>'; }).join('') + (L.length > 40 ? '<li class="small mut">… +' + (L.length - 40) + '</li>' : '') + '</ul>' : '<div class="small mut">–</div>'; };
+  var adr = function (ug) { var l = lg(ug); return E(ug) + (l.a ? ' – ' + E(l.a) : ''); };
+  var kpi = function (v, t, c) { return '<div class="kpi ' + (c || '') + '"><div class="v">' + v + '</div><div class="l">' + t + '</div></div>'; };
+  $('#app').innerHTML = '<div class="card" style="background:linear-gradient(135deg,#1F3864,#2F5597);color:#fff;border:0"><div class="row"><b class="grow" style="font-size:18px">📊 Rapport de la semaine – chantier Évolud</b><span class="small" style="opacity:.85">du ' + fr(d0) + ' au ' + fr(d1) + '</span></div>' +
+    '<div class="kpis" style="margin-top:8px">' + kpi(vteS.length, 'VTE faites') + kpi(vtsS.length, 'VTS faites', 'g') + kpi(kE(fact), 'facturable (VTS de la semaine)', 'g') + kpi(C ? C.aprog.length : '–', 'terminés, VTS à programmer', 'o') + kpi(kE(pen), 'pénalités encourues (cumul)', pen ? 'r' : '') + kpi(R2.B.length + R2.D.length, 'en attente client', (R2.B.length + R2.D.length) ? 'o' : '') + '</div>' +
+    '<div class="row noprint" style="margin-top:8px"><a class="btn sm" style="background:#fff;color:#1F3864" href="#/hebdo?s=' + plus(l0, -7) + '">‹ Semaine précédente</a>' + (l0 < lundi(td) ? '<a class="btn sm" style="background:#fff;color:#1F3864" href="#/hebdo?s=' + plus(l0, 7) + '">Semaine suivante ›</a>' : '') + '<button type="button" class="btn sm" style="background:#fff;color:#1F3864" onclick="window.print()">📄 PDF / imprimer</button></div></div>' +
+    '<div class="card"><h3>✅ VTS faites cette semaine (' + vtsS.length + ')</h3>' + li(vtsS, function (o) { return adr(o.ug) + ' · ' + fr(o.d) + ' · ' + (o.ar ? 'AR' : 'SR') + ' · ' + kE(o.mt); }) + '</div>' +
+    '<div class="card"><h3>🏗️ VTE faites cette semaine (' + vteS.length + ')</h3>' + li(vteS, adr) + '</div>' +
+    '<div class="card"><h3>📅 VTS prévues les 2 semaines suivantes (' + prochS.length + ')</h3>' + li(prochS, function (o) { return adr(o.ug) + ' · ' + fr(o.d) + (o.lim && o.d > o.lim ? ' · <b style="color:var(--red,#C00000)">après la limite du ' + fr(o.lim) + '</b>' : ''); }) + '</div>' +
+    '<div class="card"><h3>⚠️ Points d\'attention</h3>' + li([].concat(retard.length ? ['<b>' + retard.length + '</b> VTS prévue(s) après la date limite'] : [], R2.B.length ? ['<b>' + R2.B.length + '</b> bon(s) de commande à valider par le client (le plus ancien : ' + R2.B[0].j + ' j)'] : [], R2.D.length ? ['<b>' + R2.D.length + '</b> diag(s) complémentaire(s) demandé(s) non reçu(s) (le plus ancien : ' + R2.D[0].j + ' j)'] : [], R2.A.length ? ['<b>' + R2.A.length + '</b> diag(s) complémentaire(s) à demander'] : []), function (x) { return x; }) + '</div>' +
+    '<div class="small mut" style="margin:8px 4px">Établi le ' + fr(td) + ' par Évolud Chantier – fait par Saïd OUFQIR.</div>';
+}
+
+/* ---------- 6. ✍️ PV depuis l'écran VTS ---------- */
+function pvLiens() {
+  if (!/^#\/vtsx/.test(location.hash) || typeof routes === 'undefined' || !routes.signer) return;
+  document.querySelectorAll('#app table.t tr').forEach(function (tr) { if (tr.dataset.pv) return; var a = tr.querySelector('td a[href^="#/logement/"]'); if (!a) return; tr.dataset.pv = 1;
+    var ug = a.getAttribute('href').split('/').pop(); a.insertAdjacentHTML('afterend', ' <a href="#/signer/' + encodeURIComponent(ug) + '" title="PV de VTS signé" style="text-decoration:none">✍️</a>'); });
+}
+
+/* ---------- branchement ---------- */
+var t0 = null;
+(window.EVX_READY || Promise.resolve()).then(function () {
+  (function reg() { if (typeof routes === 'undefined') return setTimeout(reg, 300); routes.options = pageOptions; routes.relances = pageRelances; routes.hebdo = pageHebdo; masquer();
+    if (/^#\/(options|relances|hebdo)/.test(location.hash) && typeof render === 'function') render(); })();
+  setTimeout(masquer, 3000); setTimeout(masquer, 10000);
+  (function attendre() { var app = document.getElementById('app'); if (!app) return setTimeout(attendre, 500);
+    new MutationObserver(function () { clearTimeout(t0); t0 = setTimeout(function () { try { accueil(); } catch (e) { console.warn('options accueil', e); } try { pvLiens(); } catch (e) { } }, 300); }).observe(app, { childList: true, subtree: true }); })();
+});
+window.EvoludOptions = { relancesData: relancesData, masquer: masquer, REDIR: REDIR };
+})();
