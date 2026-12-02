@@ -420,7 +420,7 @@ function saveRes(ug, r) {
   var L = local(); L[ug] = r; try { localStorage.setItem(KL, JSON.stringify(L)); } catch (e) { }
   try { if (hasApp() && typeof SEEDMAP !== 'undefined' && SEEDMAP[ug]) setLog(ug, { dga: r }); } catch (e) { console.warn('diagam setLog', e); }
 }
-function allUgs() { var s = {}; Object.keys(local()).forEach(function (u) { s[u] = 1; }); try { if (typeof SEED !== 'undefined') (SEED.logements || []).forEach(function (x) { var d = (log(x.ug) || {}).dga; if (d) s[x.ug] = 1; }); } catch (e) { } return Object.keys(s).sort(); }
+function allUgs() { var s = {}; try { if (window.mergeExtra) mergeExtra(); } catch (e) { } Object.keys(local()).forEach(function (u) { try { if (hasApp() && typeof SEEDMAP !== 'undefined' && !SEEDMAP[u]) return; } catch (e) { } s[u] = 1; });   /* v6.44 : seulement les logements d'Évolud (pas ceux d'une autre appli lus dans Gamma) – fait par Saïd OUFQIR */ try { if (typeof SEED !== 'undefined') (SEED.logements || []).forEach(function (x) { var d = (log(x.ug) || {}).dga; if (d) s[x.ug] = 1; }); } catch (e) { } return Object.keys(s).sort(); }
 function lienEnLigne(ug) { try { var d = ((window.EVOLUD_DIAGS || {}).diags || {})[ug]; return (d && d.docs && d.docs.amiante) || []; } catch (e) { return []; } }
 function infoLog(ug) { try { if (typeof SEEDMAP !== 'undefined' && SEEDMAP[ug]) { var s = SEEDMAP[ug], l = log(ug) || {}; return { a: l.a || s.a || s.adresse || '', v: l.v || s.v || s.ville || '', sc: l.sc || s.sc || s.scen || '' }; } } catch (e) { } return {}; }
 
@@ -1982,6 +1982,7 @@ function ranger() {
     var d = lire(m); if (!d) return;
     var L = local(), n = [], am = 0, co = 0;
     Object.keys(d.r).forEach(function (ug) {
+      try { if (typeof SEEDMAP !== 'undefined' && !SEEDMAP[ug]) return; } catch (e) { }   /* v6.44 : logement hors Évolud ignoré */
       var r = d.r[ug], old = resOf(ug); if (!r || !r.v) return;
       if (old && (old.gk === r.gk || (old.file && old.file === r.file) || ((old.at || 0) > (r.at || 0) && !old.gk))) return;   // même rapport, ou import manuel plus récent
       L[ug] = r;
