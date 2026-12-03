@@ -564,6 +564,8 @@ var F = { q: '', f: '' };
 function page() {
   var app = Q('#app'); if (!app) return;
   var U = allUgs(), R = U.map(function (u) { var r0 = resOf(u); if (!r0) return null; var A = analyseActuelle(u, r0); return { ug: u, r: Object.assign({}, r0, { items: A.items, impacts: A.impacts, compl: A.compl }), A: A }; }).filter(Boolean);
+  /* v6.45 (fait par Saïd OUFQIR) : le besoin de diag complémentaire vient aussi de la VTE (tâche par tâche), et un logement dont la VTE est faite sans diag apparaît aussi */
+  try { if (window.__evApresVte) R = window.__evApresVte(R); } catch (e) { console.warn('diags après VTE', e); }
   var nA = R.filter(function (x) { return x.r.am === 'OUI'; }).length, nC = R.filter(function (x) { return x.r.compl === 'OUI'; }).length;
   app.innerHTML = '<div class="card"><h2 style="margin:0 0 6px">☢️ Diags amiante</h2><div class="small mut">' + R.length + ' rapport(s) analysé(s) · <b style="color:#C00000">' + nA + ' avec amiante</b> · <b style="color:#a34a00">' + nC + ' diag(s) complémentaire(s) à demander</b></div>' +
     '<div class="row" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"><label class="btn" style="cursor:pointer;margin:0">📥 Importer des PDF de diags<input id="dgaF" type="file" accept="application/pdf,.pdf" multiple style="display:none"></label>' +
@@ -583,7 +585,11 @@ function page() {
 function liste(R) {
   var q = String(F.q || '').toLowerCase();
   var L = R.filter(function (x) { var r = x.r; if (F.f === 'am' && r.am !== 'OUI') return false; if (F.f === 'co' && r.compl !== 'OUI') return false; if (F.f === 'ok' && (r.am === 'OUI' || r.compl === 'OUI')) return false;
-    return !q || (x.ug + ' ' + r.adr + ' ' + r.ville + ' ' + (r.ou || []).join(' ') + ' ' + (r.items || []).join(' ')).toLowerCase().indexOf(q) >= 0; });
+    if (!q) return true;   /* v6.45 : recherche sans accents ni espaces, mot par mot (« 17 beau séjour » trouve « 17 Rue Beauséjour ») – fait par Saïd OUFQIR */
+    var nz = function (t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ''); };
+    var la = ''; try { var l0 = log(x.ug) || {}; la = (l0.a || '') + ' ' + (l0.v || ''); } catch (e) { }
+    var hay = nz(x.ug + ' ' + r.adr + ' ' + r.ville + ' ' + la + ' ' + (r.ou || []).join(' ') + ' ' + (r.items || []).join(' '));
+    return q.split(/\s+/).map(nz).filter(Boolean).every(function (w) { return hay.indexOf(w) >= 0; }); });
   Q('#dgaL').innerHTML = L.map(function (x) { var r = x.r;
     return '<div class="card" style="border-left:5px solid ' + (r.am === 'OUI' ? '#C00000' : r.compl === 'OUI' ? '#e8792b' : '#2e7d32') + '"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b style="flex:1">' + E(x.ug) + ' – ' + E(r.adr) + (r.ville ? ', ' + E(r.ville) : '') + '</b>' +
       (r.am === 'OUI' ? pill('☣️ Amiante', '#C00000', '#fbe0e0') : pill('✔ Sans amiante', '#1b5e20', '#dff3e0')) + (r.compl === 'OUI' ? pill('Complément', '#a34a00', '#fde9d7') : '') + '</div>' +
@@ -3253,4 +3259,72 @@ var t0 = null;
     setTimeout(maj, 800); setInterval(maj, 30000); })();
 });
 window.EvoludNbTaches = { compter: compter };
+})();
+
+/* Évolud – v6.45 · 🖱️ La page ne remonte plus toute seule (v1.0) · fait par Saïd OUFQIR
+ * Demande de Saïd : « quand je descends avec la molette pour regarder la fiche d'un logement ou autre, systématiquement l'appli
+ * remonte la page ; on ne peut pas finir d'analyser chaque ligne ».
+ * Cause : la synchronisation automatique (toutes les 2 minutes et après chaque enregistrement) redessine l'écran et le remet en haut.
+ * Correctif : quand l'écran est redessiné SANS changer de page, on garde la position (on ne remonte en haut que si l'on change de page).
+ * Si l'on fait défiler soi-même pendant le redessin, on n'intervient pas.
+ */
+(function () {
+'use strict';
+if (window.__evGardePos) return; window.__evGardePos = 1;
+var dernier = null, bouge = 0;
+['wheel', 'touchmove', 'keydown', 'mousedown'].forEach(function (ev) { window.addEventListener(ev, function () { bouge = Date.now(); }, { passive: true, capture: true }); });
+function remettre(y, t0) {
+  var aller = function () { if (bouge > t0) return; var max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight); window.scrollTo(0, Math.min(y, max)); };
+  aller(); requestAnimationFrame(aller); [60, 200, 500, 1000, 1800].forEach(function (ms) { setTimeout(aller, ms); });
+}
+function brancher() {
+  if (typeof window.render !== 'function') return setTimeout(brancher, 300);
+  if (window.render.__pos) return;
+  var r0 = window.render;
+  var f = function () {
+    var h = location.hash, meme = h === dernier, y = window.scrollY, t0 = Date.now();
+    var out = r0.apply(this, arguments);
+    dernier = location.hash;
+    if (meme && y > 40 && location.hash === h) remettre(y, t0);
+    return out;
+  };
+  f.__pos = 1; window.render = f;
+}
+(window.EVX_READY || Promise.resolve()).then(function () { brancher(); setTimeout(brancher, 2000); setTimeout(brancher, 6000); });
+window.addEventListener('hashchange', function () { setTimeout(function () { dernier = location.hash; }, 0); });
+})();
+
+/* Évolud – v6.45 · ☢️ Diags : le complément demandé par la VTE apparaît aussi dans la liste (v1.0) · fait par Saïd OUFQIR
+ * Demande de Saïd : « pourquoi je ne trouve pas le 17 Beauséjour alors qu'on a besoin d'un diag complémentaire ? ».
+ * Avant : la liste ☢️ Diags ne montrait que la lecture du rapport ; le besoin né de la VTE (tâche par tâche) n'y était pas,
+ * et l'analyse VTE n'était gardée que pour les VTE des 7 derniers jours. Maintenant, pour chaque logement dont la VTE est faite :
+ *  - zones non couvertes par le diag → « Complément » + ligne « Après VTE : tâche → zone à sonder » ;
+ *  - VTE faite mais aucun diag dans l'appli → le logement apparaît avec « Diag amiante manquant ».
+ */
+(function () {
+'use strict';
+var vteFaite = function (ug) { try { var v = vteOf(ug); return !!(v && !v.deleted && (v.date || v.validee)); } catch (e) { return false; } };
+var lab = function (n) { try { return window.prestLabel ? prestLabel(n) : n; } catch (e) { return n; } };
+window.__evApresVte = function (R) {
+  var D = window.EvoludDiagTaches; if (!D || typeof D.analyse !== 'function') return R;
+  var par = {}; R.forEach(function (x) { par[x.ug] = x; });
+  var U = []; try { var vu = {}; Object.values(DB.vtes || {}).forEach(function (v) { if (v && v.ug && !vu[v.ug]) { vu[v.ug] = 1; U.push(String(v.ug)); } }); } catch (e) { }
+  U.forEach(function (ug) {
+    try {
+      if (typeof SEEDMAP !== 'undefined' && !SEEDMAP[ug]) return; if (!vteFaite(ug)) return;
+      var a = D.analyse(ug); if (!a || a.vide) return;
+      var pts = []; (a.taches || []).forEach(function (t) { (t.pts || []).forEach(function (pt) { if (pt.st === 'NON') pts.push('Après VTE : ' + lab(t.nom) + ' → ' + pt.lib); }); });
+      (a.global || []).forEach(function (g) { pts.push('Après VTE : ' + g); });
+      var x = par[ug];
+      if (!x) {
+        if (!a.manque) return;
+        var l = {}; try { l = log(ug) || {}; } catch (e) { }
+        x = { ug: ug, r: { adr: l.a || a.a || '', ville: l.v || a.v || '', date: 'VTE du ' + String(a.vte || '').split('-').reverse().join('/'), am: '', compl: 'OUI', items: ['Diag amiante manquant : à demander avant travaux'], ou: [] }, A: { src: 'VTE (aucun diag dans l\'appli)' } };
+        R.push(x); par[ug] = x; return;
+      }
+      if (pts.length) { x.r = Object.assign({}, x.r, { compl: 'OUI', items: (x.r.items || []).concat(pts.filter(function (p) { return (x.r.items || []).indexOf(p) < 0; })) }); }
+    } catch (e) { }
+  });
+  return R;
+};
 })();
