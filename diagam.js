@@ -332,8 +332,13 @@ function complement(R, Tx) {
   if (T.vmc && !has('vmc') && !has('toiture')) items.push('VMC : conduits existants et sortie en toiture');
   if (T.combles || T.rampants) { if (!has('pv')) items.push('Combles : pare-vapeur / isolant'); if (!has('plafond') && !has('plafond2')) items.push('Plafonds sous combles'); }
   // v6.19 (fait par Saïd) : les trappes 30×30 ne sont citées que pour les logements concernés (T.trap, voir v6.js)
-  if (T.murFroid) { if (!has('mur')) items.push(T.trap ? 'Murs : aucun mur sondé (mur froid, trappes 30×30)' : 'Murs : aucun mur sondé (mur froid)'); else if (T.trap) items.push('Murs de façade des trappes 30×30 : vérifier sur plan qu\'ils sont sondés'); }
-  else if (!has('mur') && T.trap) items.push('Murs : aucun sondé (nécessaire si trappes 30×30)');
+  // v6.45 (fait par Saïd) : trappes 30×30 → on regarde les murs de la pièce indiquée dans la VTE ; endroit pas indiqué = pas de complément demandé, on demande de le préciser
+  if (T.murFroid && !has('mur')) items.push('Murs : aucun mur sondé (mur froid)');
+  if (T.trap) {
+    const ouT = (T.trapOu || []).filter(Boolean);
+    if (!ouT.length) impacts.push('📍 Trappes 30×30 : pièce pas indiquée dans la VTE → pas de diag complémentaire demandé tant qu\'elle n\'est pas précisée');
+    else if (!S.some(s => s.fam === 'mur' && ouT.indexOf(s.k) >= 0)) items.push('Murs des trappes 30×30 (' + ouT.map(k => NOMP[k] || k).join(', ') + ') : pas sondés' + (S.some(s => s.fam === 'mur' && s.k === 'EXT') ? ' (seulement côté façade extérieure : vérifier)' : ''));
+  }
   // impacts des matériaux amiantés sur les travaux
   const P = S.filter(s => s.pos), fams = {}; P.forEach(s => { (fams[s.fam] = fams[s.fam] || []).push(s.k); });
   Object.keys(fams).forEach(f => {
@@ -463,6 +468,7 @@ function travauxActuels(ug, r) {
   else if (sc && (+sc === 13 || +sc === 14) && T) { T.murFroid = true; }
   if (!T) { T = C.travauxTexte((r && r.desc) || '', (r && r.scen) || ''); src = 'travaux écrits dans le diag'; }
   try { T.trap = typeof window.EV_TRAP30 === 'function' ? !!window.EV_TRAP30(ug) : false; } catch (e) { T.trap = false; }   // v6.19
+  try { if (!T.trap && N.some(function (x) { return /30\s*[x*×]?\s*30/i.test(x); })) T.trap = true; T.trapOu = window.EvoludOu30 ? EvoludOu30.get(ug) : []; } catch (e) { }   // v6.45
   return { T: T, src: src, sc: sc };
 }
 function analyseActuelle(ug, r) { var w = travauxActuels(ug, r), a = C.reanalyser(r, w.T); return { items: a.items, impacts: a.impacts, compl: a.besoin, src: w.src, sc: w.sc, change: !!(w.sc && r.scen && String(w.sc) !== String(r.scen)), T: w.T }; }
@@ -1645,10 +1651,12 @@ function cote(n) { var bp = /\bbp\b/.test(n), bs = /\bbs\b/.test(n); return bp &
 function pcsCote(c) { return c === 'BP' ? BP : c === 'BS' ? BS : BP.concat(BS); }
 function P(lib, fams, pcs, niv, ext) { return { lib: lib, fams: fams, pcs: pcs || null, niv: niv || 'req', ext: !!ext }; }
 var FEN = function () { return [P('Mastic de vitrage et joints d\'ouvrant des fenêtres', ['mastic', 'jointDO']), P('Joints entre dormant et maçonnerie', ['jointMaco']),
-  P('Appuis, allèges, impostes', ['appui', 'allege', 'imposte']), P('Linteaux', ['linteau'], null, 'conseil')]; };
+  P('Appuis, allèges, impostes', ['appui', 'allege', 'imposte']), P('Linteaux', ['linteau'], null, 'conseil')].map(function (p) { p.fix = true; return p; }); };
 /* [motif sur le nom de la tâche, zones touchées] : la 1re règle qui correspond s'applique (l'ordre compte) */
 var REGLES = [
-  [/30\s*x\s*30|trappe.{0,20}(visite|mur|isolation|controle)/, function (n) { var c = cote(n); return [P('Mur de façade où la trappe 30×30 est ouverte' + (c ? ' (' + c + ')' : '') + ' (enduit, doublage, colle)', ['mur'], pcsCote(c), 'req', true)]; }],
+  /* v6.45 (fait par Saïd) : la trappe 30×30 dépend de la pièce indiquée dans la VTE ; pas indiquée → « 📍 à préciser », pas de diag complémentaire */
+  [/30\s*[x*×]?\s*30|trappe.{0,20}(visite|mur|isolation|controle)/, function (n, ou) { if (ou && ou.length) return [P('Mur où la trappe 30×30 est ouverte : ' + ou.map(function (k) { return NOMP[k] || k; }).join(', ') + ' (enduit, doublage, colle)', ['mur'], ou, 'req', true)];
+    return [P('Trappe 30×30 : pièce pas indiquée dans la VTE', ['mur'], null, 'loc')]; }],
   [/trappe/, function (n) { var c = cote(n); return [P('Plafond où la trappe est créée' + (c ? ' (' + c + ')' : ''), PLAF, pcsCote(c)), P('Combles : pare-vapeur / isolant en place', ['pv'])]; }],
   [/souffl|insuffl|flocon/, function (n) { var c = cote(n); return [P('Combles' + (c ? ' ' + c : '') + ' : pare-vapeur / isolant en place', ['pv']), P('Plafonds sous les combles' + (c ? ' ' + c : ''), PLAF, pcsCote(c))]; }],
   [/rampant.{0,25}escalier|escalier.{0,25}rampant/, function () { return [P('Rampant / plafond de la cage d\'escalier', PLAF.concat(['mur']), ESC), P('Murs de la cage d\'escalier', ['mur'], ESC, 'conseil')]; }],
@@ -1669,14 +1677,17 @@ var REGLES = [
   [/bloc.?porte|porte/, function () { return [P('Bloc porte : joints dormant / maçonnerie', PORTE), P('Seuil', ['seuil'], null, 'conseil')]; }],
   [/velux|fenetre de toit|tabatiere/, function () { return [P('Couverture autour du Velux', ['toiture']), P('Plafond / rampant sous combles', PLAF.concat(['pv']), ['COMB', 'CH1', 'CH2', 'CH3', 'PAL'])]; }],
   [/mext|menuiser|fenetre|chassis|baie|volet/, FEN],
+  /* v6.45 (fait par Saïd) : té / robinet thermostatique, radiateur, chauffage → tresses et joints des raccords, mur derrière le radiateur */
+  [/\bte\b.{0,15}thermo|thermostat|robinet.{0,12}radiat|radiateur|chauffage|purgeur|\bteth?\b/, function () { return [P('Tresses / joints des raccords du radiateur (té ou robinet thermostatique)', ['tresse']), P('Mur derrière le radiateur (fixations)', ['mur'], null, 'conseil')]; }],
   [/plomberie|evier|lavabo|baignoire|douche|sanitaire/, function () { return [P('Faïence, carrelage et murs autour des sanitaires', ['faience', 'carrelage', 'mur'], HUM, 'conseil')]; }],
   [/main courante|garde.?corps|escalier/, function () { return [P('Murs de l\'escalier / du palier (fixations)', ['mur'], ESC, 'conseil')]; }]
 ];
-function regle(nom) { var n = nrm(nom); for (var i = 0; i < REGLES.length; i++) if (REGLES[i][0].test(n)) return REGLES[i][1](n); return null; }
+function regle(nom, ou) { var n = nrm(nom); for (var i = 0; i < REGLES.length; i++) if (REGLES[i][0].test(n)) return REGLES[i][1](n, ou); return null; }
 
 /* ---------- 2. une zone : est-elle dans le diag ? ---------- */
 function ou(L) { var v = {}, o = []; L.forEach(function (s) { var t = (NOMF[s.fam] || s.fam) + ' – ' + (NOMP[s.k] || s.k) + (s.z ? ' (' + s.z + ')' : ''); if (!v[t]) { v[t] = 1; o.push(t); } }); return o.slice(0, 6).join(' ; ') + (o.length > 6 ? ' ; +' + (o.length - 6) : ''); }
 function evaluer(pt, S) {
+  if (pt.niv === 'loc') return { st: 'PREC', txt: 'Indique dans la VTE la pièce où la trappe 30×30 sera ouverte : l\'appli dira alors s\'il faut un diag complémentaire' };
   var M = S.filter(function (s) { return pt.fams.indexOf(s.fam) >= 0 && (!pt.pcs || pt.pcs.indexOf(s.k) >= 0); }), ext = false;
   if (!M.length && pt.ext) { M = S.filter(function (s) { return pt.fams.indexOf(s.fam) >= 0 && s.k === 'EXT'; }); ext = M.length > 0; }
   var pos = M.filter(function (s) { return s.pos; });
@@ -1685,9 +1696,9 @@ function evaluer(pt, S) {
   if (ext) return { st: 'VERIF', txt: 'Sondé seulement côté façade extérieure (' + ou(M) + ') : vérifier sur plan que ce mur est bien celui de la trappe' };
   return pt.niv === 'req' ? { st: 'NON', txt: 'Aucun sondage à cet endroit dans le diag → diag complémentaire à demander' } : { st: 'VERIF', txt: 'Aucun sondage à cet endroit : à vérifier sur place' };
 }
-var RANG = { NON: 4, AM: 3, VERIF: 2, OK: 1, REGLE: 0 };
-var LIB = { NON: '🔴 Non diagnostiqué', AM: '☣️ Amiante', VERIF: '🟠 À vérifier', OK: '✔ Couvert', REGLE: '⚪ Sans règle' };
-var COUL = { NON: ['#C00000', '#fbe0e0'], AM: ['#8e2a2a', '#f6d5d5'], VERIF: ['#7a5b00', '#fff3c4'], OK: ['#1b5e20', '#dff3e0'], REGLE: ['#555', '#eceff3'] };
+var RANG = { NON: 4, AM: 3, VERIF: 2, PREC: 2, OK: 1, REGLE: 0 };
+var LIB = { NON: '🔴 Non diagnostiqué', AM: '☣️ Amiante', VERIF: '🟠 À vérifier', PREC: '📍 Pièce à préciser', OK: '✔ Couvert', REGLE: '⚪ Sans règle' };
+var COUL = { NON: ['#C00000', '#fbe0e0'], AM: ['#8e2a2a', '#f6d5d5'], VERIF: ['#7a5b00', '#fff3c4'], PREC: ['#1F3864', '#e3ecf8'], OK: ['#1b5e20', '#dff3e0'], REGLE: ['#555', '#eceff3'] };
 
 /* ---------- 3. tâches du logement et analyse complète ---------- */
 function tachesLog(ug) {
@@ -1695,18 +1706,41 @@ function tachesLog(ug) {
   var ajoute = function (nom, n) { var k = String(nom || '').trim(); if (!k) return; if (!N[k]) { N[k] = { nom: k, n: 0 }; ordre.push(k); } N[k].n += n; };
   try { if (typeof tachesOf === 'function') (tachesOf(ug) || []).forEach(function (t) { if (t && !t.deleted && t.prest) ajoute(t.prest, 1); }); } catch (e) { }
   try { var v = typeof vteOf === 'function' ? vteOf(ug) : null; if (v && v.prest) Object.keys(v.prest).forEach(function (k) { var x = v.prest[k]; if (!x || /^(np|non|annul|false|0$)/i.test(String(x)) || N[k]) return; ajoute(k, +x > 0 ? +x : 1); }); } catch (e) { }
-  return ordre.map(function (k) { return N[k]; });
+  /* v6.45 : emplacement saisi dans la VTE pour chaque tâche (pièces + support) */
+  return ordre.map(function (k) { var t = N[k]; try { var L = window.EvoludOu ? EvoludOu.get(ug, k) : null; if (L) { t.loc = L; t.ou = L.p || []; } } catch (e) { } return t; });
 }
 function vteDe(ug) { try { var v = typeof vteOf === 'function' ? vteOf(ug) : null; return v && !v.deleted ? v : null; } catch (e) { return null; } }
 function info(ug) { var l = {}; try { l = (typeof log === 'function' ? log(ug) : null) || {}; } catch (e) { } return { a: l.a || '', v: l.v || '', s: l.s || l.sc || '' }; }
 function sondages(r) { return ((r && r.S) || []).map(function (x) { return { z: x[0], k: x[1], fam: x[2], m: x[3], pos: !!x[4] }; }); }
+/* v6.45 (fait par Saïd OUFQIR) : « à chaque tâche, demande à quel endroit on la met (mur, plafond…) et regarde en fonction s'il faut un diag ».
+   t.loc = { p: [pièces], s: [supports] } saisi dans la VTE. Les zones de la règle sont ramenées aux pièces indiquées ;
+   un support indiqué que la règle ne prévoit pas est ajouté ; une tâche sans règle devient analysable grâce au support. */
+var SUPF = { mur: ['mur'], plafond: ['plafond', 'plafond2'], sol: ['solsouple', 'carrelage', 'bois'], menuiserie: ['portemaco', 'jointMaco', 'mastic', 'jointDO', 'appui', 'linteau', 'seuil'], radiateur: ['tresse'], faience: ['faience'], plinthe: ['plinthe'], combles: ['pv'] };
+var SUPN = { mur: 'mur', plafond: 'plafond', sol: 'sol', menuiserie: 'menuiserie / porte', radiateur: 'radiateur / tuyauterie', faience: 'faïence', plinthe: 'plinthes', combles: 'combles' };
+var LIEU = ['plafond', 'plafond2', 'mur', 'solsouple', 'carrelage', 'bois', 'portemaco', 'jointMaco', 'mastic', 'jointDO', 'appui', 'allege', 'imposte', 'linteau', 'seuil', 'tresse', 'faience', 'plinthe'];
+function localiser(pts, t) {
+  var L = t && t.loc; if (!L || (!(L.p || []).length && !(L.s || []).length)) return pts;
+  var pcs = (L.p || []).length ? L.p.slice() : null, sup = L.s || [], out = [];
+  var famSup = []; sup.forEach(function (x) { famSup = famSup.concat(SUPF[x] || []); });
+  (pts || []).forEach(function (pt) {
+    var lieu = pt.fams.some(function (f) { return LIEU.indexOf(f) >= 0; });
+    if (lieu && famSup.length && !pt.fams.some(function (f) { return famSup.indexOf(f) >= 0; })) return;   // support non concerné à cet endroit
+    var nomsP = pcs ? pcs.map(function (k) { return NOMP[k] || k; }).join(', ') : ''; out.push(lieu && pcs ? Object.assign({}, pt, { pcs: pcs, lib: pt.lib.indexOf(nomsP) >= 0 ? pt.lib : pt.lib + ' – ' + nomsP, fix: true }) : Object.assign({}, pt, { fix: true }));
+  });
+  sup.forEach(function (x) { var F = SUPF[x] || []; if (!F.length || out.some(function (pt) { return pt.fams.some(function (f) { return F.indexOf(f) >= 0; }); })) return;
+    out.push(Object.assign(P(String(t.nom) + ' : ' + (SUPN[x] || x) + (pcs ? ' – ' + pcs.map(function (k) { return NOMP[k] || k; }).join(', ') : ''), F, pcs, 'req', x === 'mur'), { fix: true })); });
+  return out.length ? out : pts;
+}
 /* analyse pure (testable) : noms de tâches + résumé du diag */
 function analyserTaches(T, r) {
-  var out = { taches: [], nb: { NON: 0, AM: 0, VERIF: 0, OK: 0, REGLE: 0 }, global: [], manque: !r, vieux: false };
+  var out = { taches: [], nb: { NON: 0, AM: 0, VERIF: 0, PREC: 0, OK: 0, REGLE: 0 }, global: [], manque: !r, vieux: false };
   if (!r) return out;
   var S = sondages(r); out.vieux = !S.length;
   T.forEach(function (t) {
-    var pts = regle(t.nom), L = !pts ? [] : pts.map(function (pt) { var ev = S.length ? evaluer(pt, S) : { st: 'VERIF', txt: 'Détail des sondages absent (ancienne analyse) : réimporte le PDF du diag' }; return { lib: pt.lib, st: ev.st, txt: ev.txt }; });
+    var pts = localiser(regle(t.nom, t.ou), t), L = !pts ? [] : pts.map(function (pt) { var ev = S.length ? evaluer(pt, S) : { st: 'VERIF', txt: 'Détail des sondages absent (ancienne analyse) : réimporte le PDF du diag' };
+      /* v6.45 : sans emplacement saisi, une zone « non diagnostiquée » n'est pas une demande de complément : on demande d'abord où on intervient */
+      if (ev.st === 'NON' && !t.loc && !pt.fix && (!pt.pcs || pt.pcs.length > 3)) ev = { st: 'PREC', txt: 'Indique dans la VTE où se fait la tâche (pièce + mur / plafond / sol…) : l\'appli dira alors s\'il faut un diag complémentaire' };
+      return { lib: pt.lib, st: ev.st, txt: ev.txt }; });
     var st = L.length ? L.reduce(function (a, p) { return RANG[p.st] > RANG[a] ? p.st : a; }, 'OK') : 'REGLE';
     out.nb[st]++; out.taches.push({ nom: t.nom, n: t.n, st: st, pts: L });
   });
@@ -2645,11 +2679,11 @@ function pageRisque() {
    ====================================================================== */
 var REC = null;
 function diagDe(ug) { try { var r = lg(ug).dga; if (r) return r; } catch (e) { } try { return (JSON.parse(localStorage.getItem('evolud_diagam_res_v1') || '{}') || {})[ug] || null; } catch (e) { return null; } }
-function cochees() { return [].slice.call(document.querySelectorAll('.seg[data-n]')).filter(function (s) { return s.querySelector('button.on[data-v="a_faire"],button.on[data-v="dp"]'); }).map(function (s) { return { nom: s.getAttribute('data-n'), n: 1 }; }); }
-var LIBA = { NON: ['🔴', 'pas de diag à cet endroit', '#C00000'], AM: ['☣️', 'amiante repérée', '#8e2a2a'], VERIF: ['🟠', 'à vérifier', '#7a5b00'] };
+function cochees(ug) { var o30 = []; try { o30 = window.EvoludOu30 ? EvoludOu30.get(ug) : []; } catch (e) { } return [].slice.call(document.querySelectorAll('.seg[data-n]')).filter(function (s) { return s.querySelector('button.on[data-v="a_faire"],button.on[data-v="dp"]'); }).map(function (s) { var n = s.getAttribute('data-n'); return /30\s*[x*×]?\s*30/i.test(n) ? { nom: n, n: 1, ou: o30 } : { nom: n, n: 1 }; }); }
+var LIBA = { NON: ['🔴', 'pas de diag à cet endroit', '#C00000'], AM: ['☣️', 'amiante repérée', '#8e2a2a'], VERIF: ['🟠', 'à vérifier', '#7a5b00'], PREC: ['📍', 'indique la pièce de la trappe (boutons sous la prestation)', '#1F3864'] };
 function controleAmiante(ug) {
   var box = document.getElementById('ixAm'); if (!box) return;
-  var T = cochees(); if (!T.length) { box.innerHTML = '<span class="mut">Coche ou dicte des prestations : le contrôle amiante se fait au fur et à mesure.</span>'; return; }
+  var T = cochees(ug); if (!T.length) { box.innerHTML = '<span class="mut">Coche ou dicte des prestations : le contrôle amiante se fait au fur et à mesure.</span>'; return; }
   var r = diagDe(ug);
   if (!r) { box.innerHTML = '<b style="color:#C00000">⚠️ Aucun diag amiante pour ce logement</b> : à demander avant de lancer les travaux (' + T.length + ' prestation(s) cochée(s)).'; return; }
   var a = null; try { a = window.EvoludDiagTaches && EvoludDiagTaches.analyserTaches(T, r); } catch (e) { a = null; }
@@ -2661,7 +2695,7 @@ function controleAmiante(ug) {
     '<div class="row" style="margin-top:6px"><button type="button" class="btn sm sec" id="ixAmC">📋 Copier la demande de diag complémentaire</button></div>';
   document.getElementById('ixAmC').onclick = function () {
     var l = lg(ug), txt = 'Bonjour,\n\nSuite à la VTE du logement ' + ug + ' (' + (l.a || '') + (l.v ? ', ' + l.v : '') + '), merci de faire réaliser un diagnostic amiante complémentaire avant travaux sur :\n' +
-      pb.filter(function (x) { return x.pt.st !== 'AM'; }).map(function (x) { return '- ' + (window.prestLabel ? prestLabel(x.t) : x.t) + ' : ' + x.pt.lib; }).join('\n') + '\n\nCordialement,\n' + ((ME && ME.nom) || '');
+      pb.filter(function (x) { return x.pt.st !== 'AM' && x.pt.st !== 'PREC'; }).map(function (x) { return '- ' + (window.prestLabel ? prestLabel(x.t) : x.t) + ' : ' + x.pt.lib; }).join('\n') + '\n\nCordialement,\n' + ((ME && ME.nom) || '');
     try { navigator.clipboard.writeText(txt).then(function () { toastS('Demande copiée'); }); } catch (e) { prompt('Copie le texte :', txt); }
   };
 }
@@ -2880,6 +2914,7 @@ var t0 = null;
     }, 280); }).observe(a, { childList: true, subtree: true });
   })();
 });
+window.EvoludInnovCtrl = controleAmiante;
 window.EvoludInnov = { P: P, concerne: concerne, risques: risques, scenario: scenario, briefData: briefData, briefTexte: briefTexte };
 })();
 
@@ -3327,4 +3362,97 @@ window.__evApresVte = function (R) {
   });
   return R;
 };
+})();
+
+/* Évolud – v6.45 · 📍 Pour chaque tâche de la VTE : où ? (pièce + mur / plafond / sol…) → analyse amiante précise (v1.0) · fait par Saïd OUFQIR
+ * Demande de la direction (via Saïd) : « pour la trappe 30×30 tu marques diag complémentaire alors que je n'ai pas dit où on la met ;
+ * à chaque tâche, demande à quel endroit on la met, mur ou plafond, et regarde en fonction s'il faut un diag (ex. té thermostatique) ».
+ *  - sous chaque prestation cochée dans la VTE : « 📍 Où ? » → pièces (Séjour, Chambre 1…) + support (mur, plafond, sol, menuiserie,
+ *    radiateur / tuyauterie, faïence, plinthes, combles). Enregistré tout de suite dans la fiche du logement (log.ouT).
+ *  - tant que ce n'est pas indiqué : « 📍 Pièce à préciser » au lieu de « diag complémentaire » (sauf tâches dont l'endroit est évident :
+ *    fenêtres, porte BS, porte d'entrée, SDB, escalier, cave…) ; une fois indiqué : analyse sur ces murs / plafonds / sols-là.
+ *  - la dictée comprend aussi l'endroit : « té thermostatique chambre 1 », « trappe 30 30 mur séjour ».
+ */
+(function () {
+'use strict';
+if (window.__evOu) return; window.__evOu = 1;
+var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var nz = function (s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ''); };
+var PCS = [['ENT', 'Entrée'], ['SEJ', 'Séjour'], ['CUI', 'Cuisine'], ['CH1', 'Ch. 1'], ['CH2', 'Ch. 2'], ['CH3', 'Ch. 3'], ['SDB', 'SDB'], ['WC', 'WC'], ['DGT', 'Dégagement'], ['PAL', 'Palier'], ['ESC1', 'Escalier'], ['COMB', 'Combles'], ['CAVE', 'Cave'], ['GAR', 'Garage'], ['EXT', 'Extérieur']];
+var SUP = [['mur', 'Mur'], ['plafond', 'Plafond'], ['sol', 'Sol'], ['menuiserie', 'Menuiserie / porte'], ['radiateur', 'Radiateur / tuyauterie'], ['faience', 'Faïence'], ['plinthe', 'Plinthes'], ['combles', 'Combles']];
+var lg = function (ug) { try { return log(ug) || {}; } catch (e) { return {}; } };
+function tout(ug) { var o = lg(ug).ouT; return o && typeof o === 'object' ? o : {}; }
+function get(ug, prest) { var o = tout(ug)[nz(prest)]; return o && ((o.p || []).length || (o.s || []).length) ? o : null; }
+function set(ug, prest, v) { var o = Object.assign({}, tout(ug)); if (v && ((v.p || []).length || (v.s || []).length)) o[nz(prest)] = { n: prest, p: v.p || [], s: v.s || [], at: Date.now() }; else delete o[nz(prest)]; try { setLog(ug, { ouT: o }); } catch (e) { console.warn('emplacement', e); } }
+window.EvoludOu = { get: get, set: set, tout: tout, PCS: PCS, SUP: SUP };
+window.EvoludOu30 = { get: function (ug) { var o = tout(ug), k = Object.keys(o).filter(function (x) { return /30x?30/.test(x); })[0]; return k ? (o[k].p || []) : []; } };
+
+/* ---------- dans la VTE ---------- */
+function css() {
+  if (document.getElementById('ouCss')) return; var s = document.createElement('style'); s.id = 'ouCss';
+  s.textContent = '.ouRow{margin:4px 0 10px;padding:6px 8px;border-radius:8px;font-size:12px}.ouRow.vide{background:#fff4e6;border-left:4px solid #e8892b}.ouRow.ok{background:#eef3fa;border-left:4px solid #2F5597}' +
+    '.ouRow button.ouT{border:0;background:none;color:#1F3864;font-weight:700;padding:2px 0;cursor:pointer;font-size:12px;text-align:left}.ouCh{display:inline-block;margin:2px 3px 2px 0;padding:4px 8px;border-radius:14px;border:1px solid #c9d3e3;background:#fff;font-size:12px;cursor:pointer}.ouCh.on{background:#2F5597;color:#fff;border-color:#2F5597}';
+  document.head.appendChild(s);
+}
+var OUVERT = {};
+function resume(L) { if (!L) return ''; var a = (L.s || []).map(function (k) { return (SUP.filter(function (x) { return x[0] === k; })[0] || [0, k])[1]; }), b = (L.p || []).map(function (k) { return (PCS.filter(function (x) { return x[0] === k; })[0] || [0, k])[1]; }); return a.concat(b.length ? [b.join(', ')] : []).join(' · '); }
+function ligne(ug, n) {
+  var L = get(ug, n), o = !!OUVERT[ug + '|' + n];
+  var h = '<button type="button" class="ouT" data-ouo="' + E(n) + '">' + (L ? '📍 ' + E(resume(L)) + ' ✏️' : '📍 Où ? <span style="font-weight:400">(pièce + mur / plafond / sol…) : à préciser pour l\'analyse amiante</span>') + '</button>';
+  if (o) {
+    var cur = L || { p: [], s: [] };
+    h += '<div style="margin-top:4px"><b>Support :</b><br>' + SUP.map(function (x) { return '<span class="ouCh' + (cur.s.indexOf(x[0]) >= 0 ? ' on' : '') + '" data-ous="' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>' +
+      '<div style="margin-top:4px"><b>Pièce(s) :</b><br>' + PCS.map(function (x) { return '<span class="ouCh' + (cur.p.indexOf(x[0]) >= 0 ? ' on' : '') + '" data-oup="' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>' +
+      '<div style="margin-top:4px"><button type="button" class="btn sm" data-ouf="1">✔ OK</button></div>';
+  }
+  return h;
+}
+function poser(ug) {
+  css();
+  [].slice.call(document.querySelectorAll('.seg[data-n]')).forEach(function (sg) {
+    var n = sg.getAttribute('data-n'), on = !!sg.querySelector('button.on[data-v="a_faire"],button.on[data-v="dp"]');
+    var row = sg.nextElementSibling && sg.nextElementSibling.classList && sg.nextElementSibling.classList.contains('ouRow') ? sg.nextElementSibling : null;
+    if (!on) { if (row) row.remove(); return; }
+    if (!row) { row = document.createElement('div'); row.className = 'ouRow'; row.dataset.ouN = n; sg.insertAdjacentElement('afterend', row); }
+    var L = get(ug, n), cls = 'ouRow ' + (L ? 'ok' : 'vide'), html = ligne(ug, n);
+    if (row.className !== cls) row.className = cls;
+    if (row.innerHTML !== html) row.innerHTML = html;
+  });
+}
+function clic(ug, e) {
+  var row = e.target.closest && e.target.closest('.ouRow'); if (!row) return; var n = row.dataset.ouN; e.preventDefault(); e.stopPropagation();
+  var k = ug + '|' + n, L = get(ug, n) || { p: [], s: [] };
+  if (e.target.closest('[data-ouo]')) { OUVERT[k] = !OUVERT[k]; }
+  else if (e.target.dataset.ous) { var a = L.s.slice(), i = a.indexOf(e.target.dataset.ous); if (i >= 0) a.splice(i, 1); else a.push(e.target.dataset.ous); set(ug, n, { p: L.p, s: a }); }
+  else if (e.target.dataset.oup) { var b = L.p.slice(), j = b.indexOf(e.target.dataset.oup); if (j >= 0) b.splice(j, 1); else b.push(e.target.dataset.oup); set(ug, n, { p: b, s: L.s }); }
+  else if (e.target.closest('[data-ouf]')) { OUVERT[k] = false; }
+  poser(ug);
+  try { var am = document.getElementById('ixAm'); if (am && window.EvoludInnovCtrl) EvoludInnovCtrl(ug); } catch (x) { }
+}
+var lie = null;
+function brancherVte() {
+  var m = String(location.hash).match(/^#\/vte\/(\d{5,7})/); if (!m) return;
+  var ug = m[1], app = document.getElementById('app'); if (!app) return;
+  if (lie !== app) { lie = app; app.addEventListener('click', function (e) { var mm = String(location.hash).match(/^#\/vte\/(\d{5,7})/); if (!mm) return; if (e.target.closest && e.target.closest('.ouRow')) return clic(mm[1], e); if (e.target.closest && e.target.closest('.seg[data-n]')) setTimeout(function () { poser(mm[1]); }, 80); }, true); }
+  poser(ug);
+}
+/* ---------- dictée : l'endroit dit à l'oral ---------- */
+var MOTS_P = [[/\bentree\b/, 'ENT'], [/\b(sejour|salon|salle a manger)\b/, 'SEJ'], [/\bcuisine\b/, 'CUI'], [/\bchambre (1|un|une)\b/, 'CH1'], [/\bchambre (2|deux)\b/, 'CH2'], [/\bchambre (3|trois)\b/, 'CH3'], [/\b(sdb|salle de bains?|salle d eau)\b/, 'SDB'], [/\b(wc|toilettes?)\b/, 'WC'], [/\bdegagement\b/, 'DGT'], [/\bpalier\b/, 'PAL'], [/\bescalier\b/, 'ESC1'], [/\bcombles?\b/, 'COMB'], [/\bcave\b/, 'CAVE'], [/\bgarage\b/, 'GAR'], [/\b(exterieur|facade)\b/, 'EXT']];
+var MOTS_S = [[/\bmurs?\b/, 'mur'], [/\bplafonds?\b/, 'plafond'], [/\b(sol|plancher)\b/, 'sol'], [/\b(radiateurs?|tuyau\w*|canalisation)\b/, 'radiateur'], [/\bfaience\b/, 'faience'], [/\bplinthes?\b/, 'plinthe']];
+function lireOu(txt) { var n = ' ' + String(txt || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’'-]/g, ' ') + ' ', p = [], s = [];
+  MOTS_P.forEach(function (x) { if (x[0].test(n) && p.indexOf(x[1]) < 0) p.push(x[1]); }); MOTS_S.forEach(function (x) { if (x[0].test(n) && s.indexOf(x[1]) < 0) s.push(x[1]); });
+  return p.length || s.length ? { p: p, s: s } : null; }
+function brancherDictee() {
+  if (typeof window.parseVT !== 'function' || !window.parseVT.__ev) return setTimeout(brancherDictee, 600);
+  if (window.parseVT.__ou) return; var p0 = window.parseVT;
+  var f = function (txt) { var r = p0(txt); try { var m = String(location.hash).match(/^#\/vte\/(\d{5,7})/); if (m) Object.keys(r.where || {}).forEach(function (pr) { var o = lireOu(r.where[pr]); if (o && !/^(MEXT|PE|PORTE BS|PORTE FENETRE)$/.test(pr)) { var L = get(m[1], pr) || { p: [], s: [] }; set(m[1], pr, { p: L.p.concat(o.p.filter(function (x) { return L.p.indexOf(x) < 0; })), s: L.s.concat(o.s.filter(function (x) { return L.s.indexOf(x) < 0; })) }); } }); setTimeout(function () { if (m) poser(m[1]); }, 900); } catch (e) { console.warn('dictée endroit', e); } return r; };
+  f.__ev = 1; f.__ou = 1; window.parseVT = f;
+}
+var t0 = null;
+(window.EVX_READY || Promise.resolve()).then(function () {
+  brancherDictee();
+  (function attendre() { var a = document.getElementById('app'); if (!a) return setTimeout(attendre, 500);
+    new MutationObserver(function (M) { if (M.every(function (m) { return m.target.closest && m.target.closest('.ouRow'); })) return; clearTimeout(t0); t0 = setTimeout(brancherVte, 200); }).observe(a, { childList: true, subtree: true }); })();
+});
+window.EvoludOuLire = lireOu;
 })();
