@@ -3762,3 +3762,142 @@ var t0 = null;
 window.addEventListener('hashchange', function () { if (!ugVte()) FILE = []; });
 window.EvoludDicteTaches = { occurrences: occurrences, file: function () { return FILE.slice(); } };
 })();
+
+/* Évolud – v6.46 · 💶 Réel des VTE ↔ bons de commande : historique financier (v1.0) · fait par Saïd OUFQIR
+ * Demande de Saïd : « un visuel sur le financier des postes réels que je remplis dans les VTE depuis le début ;
+ * un historique des réels remplis comparé aux bons de commande ».
+ * Écran #/reelbdc (🧰 Options → Pilotage) :
+ *  - pour chaque logement dont la VTE est faite : quantité réelle relevée (surfaces 📏, quantités sous les prestations, menuiseries de la
+ *    prise de cotes) et quantité du bon de commande Gamma, poste par poste, valorisées au prix unitaire du bon de commande ;
+ *  - courbes cumulées « commandé » / « réel » mois par mois (date de VTE), écart du mois en barres ;
+ *  - tableaux par mois, par poste, par logement (plus gros écarts d'abord) ; export Excel (CSV).
+ *  Écart € = (réel − commandé) × prix : positif = on fait plus que ce qui est commandé (à faire avenanter), négatif = commandé > réel.
+ */
+(function () {
+'use strict';
+if (window.__evReelBdc) return; window.__evReelBdc = 1;
+var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var r2 = function (v) { return Math.round(v * 100) / 100; };
+var f = function (v) { return v == null ? '–' : String(r2(v)).replace('.', ','); };
+var eur = function (n) { return Math.round(n || 0).toLocaleString('fr-FR') + ' €'; };
+var kE = function (n) { n = Math.round(n || 0); return Math.abs(n) >= 1000 ? (Math.round(n / 100) / 10).toLocaleString('fr-FR') + ' k€' : n.toLocaleString('fr-FR') + ' €'; };
+var num = function (x) { var v = parseFloat(String(x == null ? '' : x).replace(/\s/g, '').replace(',', '.')); return isNaN(v) ? null : v; };
+var lg = function (ug) { try { return log(ug) || {}; } catch (e) { return {}; } };
+var POSTES = [['sBP', 'Soufflage BP', 'm²'], ['sBS', 'Soufflage BS', 'm²'], ['rEsc', 'Rampant escalier', 'm²'], ['rCom', 'Rampant combles', 'm²'], ['plan', 'Réfection plancher', 'm²'], ['men', 'Fenêtres', 'm²'], ['Porte BS', 'Porte BS', 'm²'], ['mur', 'Murs froids', 'm²'], ['rad', 'Radiateurs', 'u']];
+var NOM = {}; POSTES.forEach(function (p) { NOM[p[0]] = p; });
+/* lignes du bon de commande */
+function lignesBdc(ug) {
+  var G = (window.GAMMA || {})[ug], B = G && G.bdc, out = [];
+  if (B && (B.sec || []).some(function (s) { return (s[3] || []).length; })) { (B.sec || []).forEach(function (s) { (s[3] || []).forEach(function (r) { out.push({ a: r[0], u: String(r[2] || ''), q: +r[3] || 0, e: +r[4] || 0, c: (s[0] || '') + ' ' + (s[2] || '') }); }); }); return out; }
+  var rows = (B && B.l) || ((lg(ug).bdc || {}).rows || []).map(function (r) { return [r[0], num(r[1]), r[2], num(r[3]), num(r[4])]; });
+  var ctx = ((B && B.sec) || []).map(function (s) { return s[0] + ' ' + (s[2] || ''); }).join(' ');
+  rows.forEach(function (r) { out.push({ a: r[0], u: String(r[2] || ''), q: +r[3] || 0, e: +r[4] || 0, c: ctx }); });
+  return out;
+}
+function classe(l) {
+  var m2 = /^m\s*2|m²/i.test(l.u.trim()), u = /^(u|ens|pce|pièce|unit)/i.test(l.u.trim());
+  if (m2) { try { var k = window.EVO_M6 && EVO_M6.classify(l.a, l.c); if (k) return k; } catch (e) { } if (/mur|doublage|iti\b|isolation.{0,20}(int|paroi|mur)/i.test(l.a) && !/d[ée]pose/i.test(l.a)) return 'mur'; return null; }
+  if (u && /radiateur/i.test(l.a) && !/d[ée]pose|purge/i.test(l.a)) return 'rad';
+  return null;
+}
+function commande(ug) { var L = lignesBdc(ug); if (!L.length) return null; var o = {}; L.forEach(function (l) { var k = classe(l); if (!k) return; var x = o[k] = o[k] || { q: 0, e: 0 }; x.q = r2(x.q + l.q); x.e += l.e; }); return o; }
+/* réel relevé */
+function menAuto(ug, bs) { var v = null; try { v = vteOf(ug); } catch (e) { } var s = 0, n = 0; ((v && v.menuiseries) || []).forEach(function (m) { var l = num(m.l), h = num(m.h); if (!l || !h) return; var t = [m.type, m.piece, m.rq].join(' '); if (/porte/i.test(t) !== !!bs) return; var k = l > 400 || h > 400 ? 1e6 : 1e4; s += l * h / k; n++; }); return n ? r2(s) : null; }
+function reel(ug) {
+  var R = ((lg(ug).m6 || {}).v) || {}, V = lg(ug).vq || {}, o = {};
+  ['sBP', 'sBS', 'rEsc', 'rCom', 'plan', 'men', 'Porte BS'].forEach(function (k) { if (R[k] != null) o[k] = +R[k]; });
+  if (o.men == null) { var a = menAuto(ug, false); if (a != null) o.men = a; } if (o['Porte BS'] == null) { var b = menAuto(ug, true); if (b != null) o['Porte BS'] = b; }
+  var mur = 0, nm = 0; Object.keys(V).forEach(function (p) { if (/^murs? froids?/i.test(p) && V[p] && V[p].q != null) { mur += +V[p].q; nm++; } }); if (nm) o.mur = r2(mur);
+  Object.keys(V).forEach(function (p) { if (/radiateur/i.test(p) && V[p] && V[p].q != null) o.rad = (o.rad || 0) + +V[p].q; });
+  if (o.rEsc == null && V['Rampant escalier'] && V['Rampant escalier'].q != null && /m/.test(V['Rampant escalier'].u || 'm²')) { }
+  return o;
+}
+function vteDate(ug) { try { var v = vteOf(ug); if (v && !v.deleted && v.date) return String(v.date).slice(0, 10); } catch (e) { } return ''; }
+function dateRef(ug) { var d = vteDate(ug); if (d) return { d: d, src: 'VTE' }; try { var g = (window.GAMMA || {})[ug] || {}, x = String(g.deb || g.fin || (g.vts || [])[0] || '').slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(x)) return { d: x, src: 'travaux' }; } catch (e) { } return { d: '', src: '' }; }
+/* v6.46 : logements sans relevé → même logique que les logements faits de la même typologie (type de plan, sinon même rue) */
+function typos(ug) { var o = []; try { var P = (typeof PLANS !== 'undefined' && PLANS[ug]) || null, m = P && P.mod ? String(P.mod).trim() : ''; if (m) o.push({ k: 'mod|' + m.split(' - ')[0], n: 'type ' + m }); } catch (e) { }
+  var l = lg(ug), a = String(l.a || '').toLowerCase().replace(/^\s*\d+\s*(bis|ter)?\s*/, '').trim(); if (a) o.push({ k: 'rue|' + a + '|' + String(l.v || '').toLowerCase(), n: 'même rue' }); return o; }
+var IDX = null, IDXt = 0;
+function index() { if (IDX && Date.now() - IDXt < 5000) return IDX; IDX = {}; IDXt = Date.now();
+  (SEED.logements || []).forEach(function (s) { var ug = String(s.ug), R = reel(ug), T = typos(ug); Object.keys(R).forEach(function (k) { if (!(R[k] > 0)) return; T.forEach(function (t) { (IDX[t.k + '§' + k] = IDX[t.k + '§' + k] || []).push({ ug: ug, v: R[k] }); }); }); });
+  return IDX; }
+function estime(ug, k) {
+  try { if (window.EVO_M6AUTO && ['sBP', 'sBS', 'rEsc', 'rCom', 'plan', 'men', 'Porte BS'].indexOf(k) >= 0) { var a = EVO_M6AUTO.autoOf(ug, k); if (a && a.q > 0) return { q: a.q, n: a.n, t: a.t }; } } catch (e) { }
+  var T = typos(ug); for (var i = 0; i < T.length; i++) { var L = (index()[T[i].k + '§' + k] || []).filter(function (x) { return x.ug !== ug; }); if (L.length) { var v = L.map(function (x) { return x.v; }).sort(function (x, y) { return x - y; }), m = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2; return { q: r2(m), n: L.length, t: T[i].n }; } }
+  return null;
+}
+var VOIR = 'tout';
+function donnees() {
+  var L = []; (SEED.logements || []).forEach(function (s) { var ug = String(s.ug); try { if (typeof inCh === 'function' && !inCh(ug)) return; } catch (e) { }
+    try { var X = typeof XLD !== 'undefined' ? XLD : {}; if ((X.A || []).indexOf(ug) >= 0) return; } catch (e) { }
+    var R = reel(ug), C = commande(ug); if (!C && !Object.keys(R).length) return;
+    var dr = dateRef(ug), P = [], ks = {}; Object.keys(R).forEach(function (k) { ks[k] = 1; }); if (C) Object.keys(C).forEach(function (k) { ks[k] = 1; });
+    Object.keys(ks).forEach(function (k) { if (!NOM[k]) return; var c = C && C[k], pu = c && c.q ? c.e / c.q : 0, r = R[k] != null ? R[k] : null, est = null;
+      if (r == null && c && VOIR === 'tout') { est = estime(ug, k); if (est) r = est.q; }
+      P.push({ k: k, r: r, est: est, g: c ? c.q : null, pu: pu, eR: pu && r != null ? r * pu : null, eG: c ? c.e : null, ec: pu && c && r != null ? (r - c.q) * pu : null }); });
+    if (!P.length) return; var l = lg(ug);
+    L.push({ ug: ug, a: l.a || '', v: l.v || '', d: dr.d, ds: dr.src, bdc: !!C, P: P, nEst: P.filter(function (p) { return p.est && p.ec != null; }).length,
+      ec: P.reduce(function (s, p) { return s + (p.ec || 0); }, 0), eG: P.reduce(function (s, p) { return s + (p.ec != null ? p.eG : 0); }, 0), eR: P.reduce(function (s, p) { return s + (p.ec != null ? p.eR : 0); }, 0) }); });
+  L.sort(function (a, b) { return (a.d || '9').localeCompare(b.d || '9'); });
+  var M = {}; L.forEach(function (x) { if (!x.d) return; var m = x.d.slice(0, 7), o = M[m] = M[m] || { m: m, n: 0, eG: 0, eR: 0, ec: 0 }; o.n++; o.eG += x.eG; o.eR += x.eR; o.ec += x.ec; });
+  var mois = Object.keys(M).sort().map(function (k) { return M[k]; }), cG = 0, cR = 0; mois.forEach(function (o) { cG += o.eG; cR += o.eR; o.cG = cG; o.cR = cR; });
+  var sd = L.filter(function (x) { return !x.d; }), sansDate = { n: sd.length, eG: sd.reduce(function (s, x) { return s + x.eG; }, 0), eR: sd.reduce(function (s, x) { return s + x.eR; }, 0) }; sansDate.ec = sansDate.eR - sansDate.eG;
+  var S = {}; POSTES.forEach(function (p) { S[p[0]] = { k: p[0], n: 0, nE: 0, r: 0, g: 0, eG: 0, eR: 0, ec: 0 }; });
+  L.forEach(function (x) { x.P.forEach(function (p) { if (p.ec == null) return; var s = S[p.k]; s.n++; if (p.est) s.nE++; s.r += p.r; s.g += p.g; s.eG += p.eG; s.eR += p.eR; s.ec += p.ec; }); });
+  return { L: L, mois: mois, S: S, sansDate: sansDate };
+}
+function courbe(mois) {
+  if (!mois.length) return '';
+  var W = 640, H = 220, pg = 44, pd = 34, ph = 14, pb = 34, mx = Math.max.apply(null, mois.map(function (o) { return Math.max(o.cG, o.cR); }).concat([1])), mE = Math.max.apply(null, mois.map(function (o) { return Math.abs(o.ec); }).concat([1]));
+  var X = function (i) { return pg + (mois.length === 1 ? (W - pg - pd) / 2 : i * (W - pg - pd) / (mois.length - 1)); }, Y = function (v) { return ph + (H - ph - pb) * (1 - v / mx); };
+  var lig = function (key, col) { return '<polyline fill="none" stroke="' + col + '" stroke-width="3" points="' + mois.map(function (o, i) { return X(i).toFixed(1) + ',' + Y(o[key]).toFixed(1); }).join(' ') + '"/>' + mois.map(function (o, i) { return '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(o[key]).toFixed(1) + '" r="3.5" fill="' + col + '"><title>' + o.m + ' : ' + eur(o[key]) + '</title></circle>'; }).join(''); };
+  var bw = Math.max(6, Math.min(28, (W - pg - pd) / mois.length * 0.35)), y0 = H - pb + 0, bh = 26;
+  var bars = mois.map(function (o, i) { var h = Math.abs(o.ec) / mE * bh; return '<rect x="' + (X(i) - bw / 2).toFixed(1) + '" y="' + (o.ec >= 0 ? y0 - h : y0).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, h).toFixed(1) + '" fill="' + (o.ec > 0 ? '#e8892b' : '#2e7d32') + '" opacity=".75"><title>Écart ' + o.m + ' : ' + eur(o.ec) + '</title></rect>'; }).join('');
+  var lab = mois.map(function (o, i) { return '<text x="' + X(i).toFixed(1) + '" y="' + (H - 6) + '" font-size="11" text-anchor="middle" fill="#5b6475">' + new Date(o.m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' }) + '</text>'; }).join('');
+  var ax = [0, .5, 1].map(function (t) { var v = mx * t; return '<line x1="' + pg + '" x2="' + (W - pd) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '" stroke="#e6eaf1"/><text x="' + (pg - 4) + '" y="' + (Y(v) + 4).toFixed(1) + '" font-size="10" text-anchor="end" fill="#8a93a3">' + kE(v) + '</text>'; }).join('');
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block">' + ax + bars + lig('cG', '#2F5597') + lig('cR', '#C00000') + lab + '</svg>' +
+    '<div class="small" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:4px"><span><b style="color:#2F5597">━</b> cumul commandé (bons de commande)</span><span><b style="color:#C00000">━</b> cumul réel valorisé (VTE)</span><span><b style="color:#e8892b">▮</b> mois où le réel dépasse le commandé</span><span><b style="color:#2e7d32">▮</b> commandé &gt; réel</span></div>';
+}
+function csv(D) {
+  var L = [['UG', 'Adresse', 'Ville', 'Date (VTE ou travaux)', 'Poste', 'Unité', 'Réel', 'Source du réel', 'Commandé', 'Prix unitaire', 'Réel €', 'Commandé €', 'Écart € (réel − commandé)']];
+  D.L.forEach(function (x) { x.P.forEach(function (p) { L.push([x.ug, x.a, x.v, x.d ? x.d.split('-').reverse().join('/') : '', NOM[p.k][1], NOM[p.k][2], p.r == null ? '' : f(p.r), p.est ? 'estimé (' + p.est.t + ', ' + p.est.n + ' logt)' : (p.r == null ? '' : 'relevé'), p.g == null ? '' : f(p.g), p.pu ? f(p.pu) : '', p.eR == null ? '' : Math.round(p.eR), p.eG == null ? '' : Math.round(p.eG), p.ec == null ? '' : Math.round(p.ec)]); }); });
+  var t = '﻿' + L.map(function (r) { return r.map(function (c) { c = String(c); return /[;"\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(';'); }).join('\r\n');
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv;charset=utf-8' })); a.download = 'Evolud_reel_VTE_vs_bons_de_commande_' + new Date().toISOString().slice(0, 10) + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+}
+var TRI = 'ec';
+function page() {
+  try { if (!(typeof can === 'function' && can('conducteur', 'chef', 'direction'))) return go('#/home'); } catch (e) { }
+  try { title('💶 Réel VTE ↔ commandes'); } catch (e) { }
+  var D = donnees(), L = D.L, comp = L.filter(function (x) { return x.bdc && x.P.some(function (p) { return p.ec != null; }); });
+  var tG = comp.reduce(function (s, x) { return s + x.eG; }, 0), tR = comp.reduce(function (s, x) { return s + x.eR; }, 0), tE = tR - tG;
+  var h = '<div class="card" style="background:linear-gradient(135deg,#1F3864,#2F5597);color:#fff;border:0"><div style="font-size:20px;font-weight:800">💶 Réel des VTE ↔ bons de commande</div>' +
+    '<div class="small" style="opacity:.9">Tous les logements (anciens compris) · ' + comp.length + ' logement(s) comparé(s) à leur bon de commande · valorisé au prix du bon de commande' + (VOIR === 'tout' ? ' · <b>≈ ' + comp.filter(function (x) { return x.nEst; }).length + ' logement(s) avec au moins un poste estimé</b> d\'après les logements relevés de la même typologie (type de plan, sinon même rue)' : ' · relevés seulement') + '</div>' +
+    '<div class="row" style="gap:6px;margin-top:8px"><button class="btn sm" data-rbv="tout" style="' + (VOIR === 'tout' ? 'background:#e8892b;border:0' : 'background:rgba(255,255,255,.15);border:0') + '">Relevé + estimé par typologie</button><button class="btn sm" data-rbv="releve" style="' + (VOIR === 'releve' ? 'background:#e8892b;border:0' : 'background:rgba(255,255,255,.15);border:0') + '">Relevés seulement</button></div>' +
+    '<div class="kpis" style="margin-top:10px"><div class="kpi"><div class="v">' + kE(tG) + '</div><div class="l">commandé (postes comparés)</div></div><div class="kpi"><div class="v">' + kE(tR) + '</div><div class="l">réel valorisé</div></div>' +
+    '<div class="kpi ' + (tE > 0 ? 'o' : 'g') + '"><div class="v">' + (tE > 0 ? '+' : '') + kE(tE) + '</div><div class="l">' + (tE > 0 ? 'réel au-dessus du commandé' : 'commandé au-dessus du réel') + '</div></div></div></div>' +
+    '<div class="card"><h3>📈 Historique (cumul par mois de VTE)</h3>' + (D.mois.length ? courbe(D.mois) : '<div class="mut small">Pas encore de réel saisi.</div>') + '</div>';
+  h += '<div class="card"><h3>🗓️ Par mois</h3><div style="overflow:auto"><table class="t"><tr><th>Mois</th><th>Logts</th><th>Commandé</th><th>Réel</th><th>Écart</th><th>Cumul écart</th></tr>' +
+    D.mois.map(function (o) { return '<tr><td style="text-transform:capitalize">' + new Date(o.m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }) + '</td><td>' + o.n + '</td><td>' + eur(o.eG) + '</td><td>' + eur(o.eR) + '</td><td style="color:' + (o.ec > 0 ? '#c0581b' : '#2e7d32') + '"><b>' + (o.ec > 0 ? '+' : '') + eur(o.ec) + '</b></td><td>' + eur(o.cR - o.cG) + '</td></tr>'; }).join('') +
+    (D.sansDate.n ? '<tr><td>Sans date (ni VTE ni travaux connus)</td><td>' + D.sansDate.n + '</td><td>' + eur(D.sansDate.eG) + '</td><td>' + eur(D.sansDate.eR) + '</td><td><b>' + (D.sansDate.ec > 0 ? '+' : '') + eur(D.sansDate.ec) + '</b></td><td></td></tr>' : '') + '</table></div><div class="small mut">Mois = date de VTE, sinon date des travaux Gamma pour les anciens logements.</div></div>';
+  h += '<div class="card"><h3>🧱 Par poste</h3><div style="overflow:auto"><table class="t"><tr><th>Poste</th><th>Logts</th><th>Réel</th><th>Commandé</th><th>Écart</th><th>Écart €</th></tr>' +
+    POSTES.map(function (p) { var s = D.S[p[0]]; if (!s.n) return ''; return '<tr><td>' + p[1] + '</td><td>' + s.n + (s.nE ? '<div class="small mut">dont ≈ ' + s.nE + ' estimés</div>' : '') + '</td><td>' + f(s.r) + ' ' + p[2] + '</td><td>' + f(s.g) + ' ' + p[2] + '</td><td>' + (s.g ? (s.r - s.g > 0 ? '+' : '') + Math.round((s.r - s.g) / s.g * 100) + ' %' : '–') + '</td><td style="color:' + (s.ec > 0 ? '#c0581b' : '#2e7d32') + '"><b>' + (s.ec > 0 ? '+' : '') + eur(s.ec) + '</b></td></tr>'; }).join('') + '</table></div>' +
+    '<div class="small mut">≈ = réel estimé : médiane des logements relevés du même type de plan (sinon de la même rue). Postes suivis : soufflage BP / BS, rampants, plancher, fenêtres, porte BS (m²), murs froids (m²), radiateurs (u). Un poste sans ligne correspondante dans le bon de commande n\'est pas valorisé.</div></div>';
+  var Ls = comp.slice().sort(function (a, b) { return TRI === 'd' ? String(b.d).localeCompare(String(a.d)) : Math.abs(b.ec) - Math.abs(a.ec); });
+  h += '<div class="card"><div class="row" style="align-items:center"><h3 class="grow" style="margin:0">🏠 Par logement</h3><button class="btn sm sec" id="rbT">' + (TRI === 'd' ? 'Trier : plus gros écarts' : 'Trier : VTE récentes') + '</button><button class="btn sm" id="rbX">⬇️ Excel</button></div>' +
+    '<div style="overflow:auto;margin-top:6px"><table class="t small"><tr><th>UG</th><th>Adresse</th><th>VTE</th><th>Postes (réel / commandé)</th><th>Écart €</th></tr>' +
+    Ls.slice(0, 1500).map(function (x) { return '<tr><td><a href="#/logement/' + E(x.ug) + '">' + E(x.ug) + '</a></td><td>' + E(x.a) + '<br><span class="mut">' + E(x.v) + '</span></td><td>' + (x.d ? x.d.split('-').reverse().join('/') + (x.ds === 'travaux' ? '<div class="small mut">travaux</div>' : '') : '–') + '</td><td>' +
+      x.P.map(function (p) { return NOM[p.k][1] + ' ' + (p.est ? '<i title="estimé : ' + E(p.est.t) + ', ' + p.est.n + ' logement(s)">≈ ' + f(p.r) + '</i>' : f(p.r)) + ' / ' + f(p.g) + ' ' + NOM[p.k][2] + (p.ec != null ? ' <span style="color:' + (p.ec > 0 ? '#c0581b' : '#2e7d32') + '">(' + (p.r - p.g > 0 ? '+' : '') + f(p.r - p.g) + ')</span>' : ''); }).join('<br>') + '</td><td style="color:' + (x.ec > 0 ? '#c0581b' : '#2e7d32') + '"><b>' + (x.ec > 0 ? '+' : '') + eur(x.ec) + '</b></td></tr>'; }).join('') + '</table></div>' +
+    (L.length > comp.length ? '<div class="small mut" style="margin-top:6px">' + (L.length - comp.length) + ' logement(s) avec du réel saisi mais sans bon de commande lu (lancer le bouton Gamma) ou sans poste correspondant.</div>' : '') + '</div>';
+  document.getElementById('app').innerHTML = h;
+  document.getElementById('rbX').onclick = function () { csv(D); };
+  document.getElementById('rbT').onclick = function () { TRI = TRI === 'd' ? 'ec' : 'd'; page(); };
+  [].slice.call(document.querySelectorAll('[data-rbv]')).forEach(function (b) { b.onclick = function () { VOIR = b.dataset.rbv; page(); }; });
+}
+(window.EVX_READY || Promise.resolve()).then(function () {
+  (function reg() { if (typeof routes === 'undefined') return setTimeout(reg, 300); routes.reelbdc = page; if (/^#\/reelbdc/.test(location.hash) && typeof render === 'function') render(); })();
+  try { if (window.ACTIONS && ACTIONS.unshift) ACTIONS.push(['💶 Réel VTE ↔ bons de commande (historique)', '#/reelbdc', '💶']); } catch (e) { }
+  (function grp() { var O = window.EvoludOptions; if (!O || !O.GROUPES) return setTimeout(grp, 500); if (O.GROUPES.__rb) return; O.GROUPES.__rb = 1;
+    var g = O.GROUPES.filter(function (x) { return /Pilotage|VTS/.test(x[0]); })[0] || O.GROUPES[0]; g[1].unshift(['#/reelbdc', '💶', 'Réel VTE ↔ bons de commande', 'historique financier des postes réels']); })();
+});
+window.EvoludReelBdc = { donnees: donnees, commande: commande, reel: reel };
+})();
