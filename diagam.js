@@ -3619,3 +3619,146 @@ var t0 = null;
 window.addEventListener('hashchange', function () { H = location.hash; W = 0; C = {}; });
 window.EvoludGarde = { etat: function () { return { H: H, W: W, C: C }; } };
 })();
+
+/* Évolud – v6.46 · 🎙️ Dictée → une tâche par phrase, placée sur le plan, affectée (v1.0) · fait par Saïd OUFQIR
+ * Demande de Saïd : « quand je dis "trappe BP création salle de bain", il doit mettre un point sur le plan, remplir le champ, créer la tâche
+ * et l'affecter à la personne que je veux ; "trappe BS cuisine en remplacement" : un autre point et une autre tâche ; autant que je veux ;
+ * et je dois les retrouver dans les tâches en dessous ».
+ *  - chaque phrase dictée = une tâche (même prestation plusieurs fois = plusieurs tâches), avec la précision « Création – Salle de bain »,
+ *    la quantité, l'endroit (pièce + support) et l'intervenant dit (« pour Christopher », « affecté à … ») sinon l'affectation habituelle ;
+ *  - le plan : le plan est une image, l'appli ne sait pas d'elle-même où est la salle de bain ; elle demande donc UN toucher par tâche
+ *    (bandeau « 📍 Touchez le plan : … »). Une fois une pièce touchée sur ce plan, les tâches suivantes dans la même pièce s'y placent toutes seules ;
+ *  - carte « 🎙️ Tâches dictées » sous la dictée : n°, tâche, précision, intervenant, placée ou « 📍 placer ».
+ */
+(function () {
+'use strict';
+if (window.__evDicT) return; window.__evDicT = 1;
+var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var nz = function (s) { return ' ' + String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’'-]/g, ' ').replace(/\s+/g, ' ') + ' '; };
+var NOMP = { ENT: 'Entrée', SEJ: 'Séjour', CUI: 'Cuisine', CH1: 'Chambre 1', CH2: 'Chambre 2', CH3: 'Chambre 3', SDB: 'Salle de bain', WC: 'WC', DGT: 'Dégagement', PAL: 'Palier', ESC1: 'Escalier', COMB: 'Combles', CAVE: 'Cave', GAR: 'Garage', EXT: 'Extérieur' };
+var SUPN = { mur: 'mur', plafond: 'plafond', sol: 'sol', radiateur: 'radiateur', faience: 'faïence', plinthe: 'plinthes' };
+var MEN = /^(MEXT|PE|PORTE BS|PORTE FENETRE)$/;
+var ugVte = function () { var m = String(location.hash).match(/^#\/vte\/(\d{5,7})/); return m ? m[1] : ''; };
+function segments(txt) { return String(txt || '').split(/\s*[.;\n]\s*|\s*,\s*(?!\d)|\s+et\s+|\s+puis\s+|\s+ensuite\s+|\s+aussi\s+/i).map(function (c) { return c.trim(); }).filter(Boolean); }
+function prestsVte() { return [].slice.call(document.querySelectorAll('.seg[data-n]')).map(function (s) { return s.getAttribute('data-n'); }); }
+function mode(n) { return /\b(creation|creer|nouvelle?|a creer)\b/.test(n) ? 'Création' : /\b(remplac\w*|changer|changement)\b/.test(n) ? 'Remplacement' : /\b(repar\w*|reprise|reprendre)\b/.test(n) ? 'Réparation' : /\bdepose\b/.test(n) ? 'Dépose' : ''; }
+function intervenant(n) {
+  try { var U = users().filter(function (u) { return u && u.nom && u.role !== 'direction'; }), best = null;
+    U.forEach(function (u) { var mots = nz(u.nom).trim().split(' ').filter(function (w) { return w.length >= 3; }); if (mots.some(function (w) { return n.indexOf(' ' + w + ' ') >= 0; })) { if (!best || mots.length > best[1]) best = [u.id, mots.length]; } });
+    return best ? best[0] : ''; } catch (e) { return ''; }
+}
+/* v6.46 : ce que la prestation sous-entend (Saïd : « rampant escalier étage = plafond de l'escalier à l'étage ; tête thermostatique = tous
+   les radiateurs du logement ; dégagement RDC = plafonds du WC et du petit dégagement du RDC ; trappe BP plafond cuisine = tout pris en compte »).
+   On complète ce qui a été dit, sans jamais retirer ce qui a été dit. */
+var TOUTES = ['ENT', 'SEJ', 'CUI', 'CH1', 'CH2', 'CH3', 'SDB', 'WC', 'DGT'];
+function completer(pr, n, o) {
+  var p = o.p.slice(), s = o.s.slice(), pn = nz(pr), add = function (L, x) { (Array.isArray(x) ? x : [x]).forEach(function (v) { if (L.indexOf(v) < 0) L.push(v); }); };
+  var etage = /\b(etage|haut|1er|premier)\b/.test(n), rdc = /\b(rdc|rez de chaussee|bas)\b/.test(n);
+  if (/thermostat|radiateur|chauffage|purgeur/.test(pn + n)) { add(s, 'radiateur'); if (!p.length) add(p, TOUTES); }
+  else if (/rampant/.test(pn) && /escalier/.test(pn + n)) { add(s, 'plafond'); if (!p.length) add(p, etage ? ['ESC1', 'PAL'] : ['ESC1']); }
+  else if (/rampant/.test(pn)) { add(s, 'plafond'); if (!p.length) add(p, ['COMB']); }
+  else if (/degagement/.test(pn)) { add(s, 'plafond'); var hors = p.filter(function (k) { return k !== 'DGT'; }); if (!hors.length) { p = []; add(p, etage && !rdc ? ['DGT2', 'PAL'] : ['DGT', 'WC']); } }
+  else if (/plafond.{0,6}(sdb|salle)/.test(pn)) { add(s, 'plafond'); add(p, 'SDB'); }
+  else if (/plafond droit/.test(pn)) { add(s, 'plafond'); if (!p.length) add(p, /\bbs\b/.test(pn) ? ['CUI', 'SDB', 'WC'] : ['SEJ', 'CH1', 'CH2', 'CH3']); }
+  else if (/\bvm[cr]\b/.test(pn)) { add(s, 'plafond'); if (!p.length) add(p, ['CUI', 'SDB', 'WC']); }
+  else if (/detalonn/.test(pn)) { add(s, 'menuiserie'); }
+  else if (/30\s*[x*×]?\s*30/.test(pn)) { add(s, 'mur'); }
+  else if (/mur.{0,3}froid/.test(pn)) { add(s, 'mur'); }
+  else if (/trappe|souffl/.test(pn)) { add(s, 'plafond'); }
+  else if (/bouch/.test(pn)) { add(s, 'mur'); }
+  else if (/plancher|sol/.test(pn)) { add(s, 'sol'); }
+  if (etage && p.indexOf('ESC1') >= 0 && p.indexOf('PAL') < 0 && /escalier/.test(n)) p.push('PAL');
+  return { p: p, s: s };
+}
+function occurrences(txt) {
+  var P = prestsVte(), out = [];
+  segments(txt).forEach(function (seg) {
+    var n = nz(seg), pr = null;
+    try { pr = window.EvoludVtePlus && P.length ? EvoludVtePlus.reconnaitre(seg, P) : null; } catch (e) { pr = null; }
+    if (!pr || MEN.test(pr)) return;
+    if (/ (pas de|pas d|sans|annul|deja fait|existant|en bon etat) /.test(n) && !/ sans (volet|entree)/.test(n)) return;
+    var o = completer(pr, n, (window.EvoludOuLire ? EvoludOuLire(seg) : null) || { p: [], s: [] });
+    var q = null; try { var u = (window.EVO_V623 && EVO_V623.NP || []).filter(function (x) { return x.n === pr; })[0]; q = window.EvoludDicte ? EvoludDicte.quantite(seg, u ? u.u : 'u') : null; } catch (e) { }
+    out.push({ pr: pr, seg: seg, mode: mode(n), p: o.p, s: o.s, q: q, w: intervenant(n), dp: / (double plafond|\bdp\b) /.test(n) });
+  });
+  return out;
+}
+/* mémoire des pièces touchées sur chaque plan de ce logement */
+var KP = 'evolud_plan_pieces_v1';
+function memo() { try { return JSON.parse(localStorage.getItem(KP) || '{}') || {}; } catch (e) { return {}; } }
+function retenirPiece(ug, pos, pieces) { if (!pos || !pos.p || !pieces || !pieces.length) return; var M = memo(); M[ug] = M[ug] || {}; M[ug][pos.p] = M[ug][pos.p] || {}; pieces.forEach(function (k) { M[ug][pos.p][k] = { x: pos.x, y: pos.y }; }); try { localStorage.setItem(KP, JSON.stringify(M)); } catch (e) { } }
+function posConnue(ug, pieces) { if (!pieces || !pieces.length || pieces.length > 2) return null; var M = memo()[ug] || {}; for (var pl in M) for (var i = 0; i < (pieces || []).length; i++) if (M[pl][pieces[i]]) return { p: pl, x: M[pl][pieces[i]].x, y: M[pl][pieces[i]].y }; return null; }
+function decale(ug, pos) { var n = 0; try { n = tachesOf(ug).filter(function (t) { return t.pos && t.pos.p === pos.p && Math.abs(t.pos.x - pos.x) < 4 && Math.abs(t.pos.y - pos.y) < 4; }).length; } catch (e) { } return { p: pos.p, x: Math.min(98, +(pos.x + n * 2.5).toFixed(2)), y: Math.min(98, +(pos.y + n * 2.5).toFixed(2)) }; }
+/* file des tâches à placer */
+var FILE = [];
+function suivante() { while (FILE.length && !(DB.taches[FILE[0]] && !(DB.taches[FILE[0]].pos && DB.taches[FILE[0]].pos.p))) FILE.shift(); try { PV.place = FILE[0] || null; PV.pend = null; } catch (e) { } }
+function creer(ug, oc, groupe) {
+  var ent = (typeof PREST_ENT !== 'undefined' && PREST_ENT[oc.pr]) || 'BBNE', w = oc.w || (window.autoAssignee ? autoAssignee(oc.pr) : '') || '';
+  var prec = [oc.mode, oc.s.map(function (k) { return SUPN[k] || k; }).join(', '), oc.p.map(function (k) { return NOMP[k] || k; }).join(', ')].filter(Boolean).join(' – ');
+  var T = tachesOf(ug), libre = groupe === 1 ? T.filter(function (t) { return t.prest === oc.pr && !t.deleted && ['terminee', 'gamma'].indexOf(t.statut) < 0 && !(t.pos && t.pos.p) && !t.precision; })[0] : null;
+  var t = libre || { id: uid('T'), ug: ug, prest: oc.pr, ent: ent, statut: 'a_planifier', motif: '', assignee: '', rdv: {}, comment: '', createdAt: Date.now(), source: 'dictee' };
+  t.precision = prec || oc.seg; t.desc = (t.desc ? t.desc + '\n' : '') + '🎙️ ' + oc.seg; if (oc.q != null && +String(oc.q).replace(',', '.') > 0) t.nb = +String(oc.q).replace(',', '.') || t.nb;
+  t.piece = oc.p; t.n = t.n || nextN(ug);
+  if (oc.dp) { t.statut = 'bloquee'; t.motif = 'Double plafond – attente diag'; }
+  else if (w) { t.assignee = w; if (t.statut === 'a_planifier') t.statut = 'affectee'; t.autoAff = oc.w ? '' : (typeof userName === 'function' ? userName(w) : ''); }
+  var pc = posConnue(ug, oc.p); if (pc && !(t.pos && t.pos.p)) t.pos = decale(ug, pc);
+  upsert('taches', t);
+  if (!(t.pos && t.pos.p)) FILE.push(t.id);
+  try { if (window.EvoludOu && (oc.p.length || oc.s.length)) { var L = EvoludOu.get(ug, oc.pr) || { p: [], s: [] }; EvoludOu.set(ug, oc.pr, { p: L.p.concat(oc.p.filter(function (x) { return L.p.indexOf(x) < 0; })), s: L.s.concat(oc.s.filter(function (x) { return L.s.indexOf(x) < 0; })) }); } } catch (e) { }
+  return t;
+}
+function brancher() {
+  if (typeof window.parseVT !== 'function' || !window.parseVT.__ou) return setTimeout(brancher, 600);
+  if (window.parseVT.__dicT) return; var p0 = window.parseVT;
+  var f = function (txt) {
+    var r = p0(txt), ug = ugVte();
+    try { if (ug && typeof can === 'function' && can('conducteur', 'chef')) {
+      var O = occurrences(txt), cpt = {}; O.forEach(function (o) { cpt[o.pr] = (cpt[o.pr] || 0) + 1; });
+      var faites = O.map(function (o) { if (!r.prest[o.pr]) r.prest[o.pr] = o.dp ? 'dp' : 'a_faire'; return creer(ug, o, cpt[o.pr]); });
+      if (faites.length) { suivante(); setTimeout(function () { try { refreshPlan(); var b = document.getElementById('planbox'); if (b && PV.place) b.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { } carte(); }, 700);
+        try { toast('🎙️ ' + faites.length + ' tâche(s) créée(s)' + (FILE.length ? ' · touchez le plan pour ' + FILE.length + ' d\'entre elles' : ' et placées sur le plan')); } catch (e) { } }
+    } } catch (e) { console.warn('dictée → tâches', e); }
+    return r;
+  };
+  f.__ev = 1; f.__ou = 1; f.__dicT = 1; window.parseVT = f;
+  window.startPlaceQueue = function () { };   /* l'ancienne file (un toucher par prestation) est remplacée par celle-ci (une par tâche) */
+}
+/* bandeau sur le plan + passage à la tâche suivante après chaque toucher */
+function brancherPlan() {
+  if (typeof window.planInner !== 'function') return setTimeout(brancherPlan, 600);
+  if (window.planInner.__dicT) return; var pi = window.planInner;
+  var g = function () { var h = pi.apply(this, arguments); try { var t = PV.place && DB.taches[PV.place]; if (t && FILE.indexOf(t.id) >= 0) { var i = FILE.indexOf(t.id) + 1, lab = (window.prestLabel ? prestLabel(t.prest) : t.prest);
+      h = h.replace(/<div class="banner" style="margin-top:8px">📍 Touchez le plan[\s\S]*?<\/div>/, '<div class="banner" style="margin-top:8px;border-left:5px solid #8e44ad"><b>📍 ' + i + '/' + FILE.length + ' – Touchez le plan à l\'endroit de : n° ' + (t.n || '') + ' « ' + E(lab) + ' »</b>' + (t.precision ? '<div class="small">' + E(t.precision) + (t.assignee && typeof userName === 'function' ? ' → ' + E(userName(t.assignee)) : '') + '</div>' : '') + '<div class="row" style="margin-top:4px"><button class="btn sm sec" data-dqs="1">Passer</button><button class="btn sm sec" data-dqx="1">Arrêter le placement</button></div></div>'); } } catch (e) { } return h; };
+  g.__dicT = 1; window.planInner = g;
+}
+document.addEventListener('click', function (e) {
+  if (e.target.closest && e.target.closest('[data-dqs]')) { e.preventDefault(); e.stopPropagation(); FILE.shift(); suivante(); refreshPlan(); return; }
+  if (e.target.closest && e.target.closest('[data-dqx]')) { e.preventDefault(); e.stopPropagation(); FILE = []; try { PV.place = null; } catch (x) { } refreshPlan(); return; }
+  if (!(e.target.closest && e.target.closest('#plimg')) || !FILE.length) return;
+  var id = FILE[0]; setTimeout(function () { var t = DB.taches[id]; if (t && t.pos && t.pos.p) { retenirPiece(t.ug, t.pos, t.piece); FILE.shift();
+    /* les autres tâches de la même pièce se placent toutes seules */
+    FILE.slice().forEach(function (k) { var u = DB.taches[k]; var pc = u && posConnue(u.ug, u.piece); if (pc) { u.pos = decale(u.ug, pc); upsert('taches', u); FILE.splice(FILE.indexOf(k), 1); } });
+    suivante(); refreshPlan(); carte(); if (!FILE.length) try { toast('✔ Toutes les tâches dictées sont placées sur le plan'); } catch (x) { } } }, 60);
+}, false);
+/* carte « Tâches dictées » */
+function carte() {
+  var ug = ugVte(); if (!ug) return; var res = document.getElementById('dres2') || document.getElementById('dres'); if (!res) return;
+  var T = []; try { T = tachesOf(ug).filter(function (t) { return t && !t.deleted && t.source === 'dictee'; }).sort(function (a, b) { return (a.n || 0) - (b.n || 0); }); } catch (e) { }
+  var c = document.getElementById('dicT');
+  if (!T.length) { if (c) c.remove(); return; }
+  var html = '<b>🎙️ Tâches dictées (' + T.length + ')</b>' + T.map(function (t) { var pl = t.pos && t.pos.p;
+    return '<div style="display:flex;gap:8px;align-items:center;padding:5px 0;border-top:1px solid #eee"><span class="pin st" style="position:static;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;color:#fff;font-size:11px;background:' + (pl ? '#7030A0' : '#9aa3b2') + '">' + (t.n || '•') + '</span><div style="flex:1"><a href="#/tache/' + E(t.id) + '"><b>' + E(window.prestLabel ? prestLabel(t.prest) : t.prest) + '</b></a>' + (t.nb ? ' × ' + t.nb : '') +
+      '<div class="small mut">' + E(t.precision || '') + (t.assignee && typeof userName === 'function' ? ' → ' + E(userName(t.assignee)) : ' → non affectée') + '</div></div>' + (pl ? '<span class="small" style="color:#2e7d32">📍 placée</span>' : '<button type="button" class="btn sm" data-dqp="' + E(t.id) + '" style="background:#8e44ad;border:0">📍 Placer</button>') + '</div>'; }).join('');
+  if (!c) { res.insertAdjacentHTML('afterend', '<div id="dicT" class="small" style="margin-top:8px;padding:8px;border-radius:10px;background:#f6f0fb">' + html + '</div>'); c = document.getElementById('dicT'); }
+  else if (c.innerHTML !== html) c.innerHTML = html;
+  [].slice.call(c.querySelectorAll('[data-dqp]')).forEach(function (b) { b.onclick = function () { var id = b.dataset.dqp; FILE = [id].concat(FILE.filter(function (x) { return x !== id; })); suivante(); refreshPlan(); var pb = document.getElementById('planbox'); if (pb) pb.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
+}
+var t0 = null;
+(window.EVX_READY || Promise.resolve()).then(function () {
+  brancher(); brancherPlan();
+  (function attendre() { var a = document.getElementById('app'); if (!a) return setTimeout(attendre, 500);
+    new MutationObserver(function (M) { if (M.every(function (m) { return m.target.closest && m.target.closest('#dicT'); })) return; clearTimeout(t0); t0 = setTimeout(carte, 400); }).observe(a, { childList: true, subtree: true }); })();
+});
+window.addEventListener('hashchange', function () { if (!ugVte()) FILE = []; });
+window.EvoludDicteTaches = { occurrences: occurrences, file: function () { return FILE.slice(); } };
+})();
