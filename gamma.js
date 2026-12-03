@@ -372,15 +372,32 @@ function run() {
     stats.bdcLien = BST.codes; stats.bdcSansLien = BST.noLink; Object.keys(L).forEach(function (ug) { if (L[ug].bdc) { stats.bdc++; if ((L[ug].bdc.l || []).some(function (r) { return r.length > 5; })) stats.bdcX = (stats.bdcX || 0) + 1; } });
     try { diffGamma(L); } catch (e) { NOUV = []; }
     msg('4/4 – Envoi vers Évolud…', 82);
-    var s = JSON.stringify(L), parts = [], SZ = 30000;
-    for (var i = 0; i < s.length; i += SZ) parts.push(s.slice(i, i + SZ));
-    var now = Date.now(), by = C.n || '';
-    var recs = parts.map(function (p, k) { return { c: 'params', id: 'gammaD' + (k + 1), updatedAt: now, data: { id: 'gammaD' + (k + 1), v: p, updatedAt: now, by: by } }; });
-    for (var k = parts.length + 1; k <= parts.length + 15; k++) recs.push({ c: 'params', id: 'gammaD' + k, updatedAt: now, data: { id: 'gammaD' + k, v: '', deleted: true, updatedAt: now, by: by } });
-    var meta = { date: TODAY, heure: HEURE, par: by, n: parts.length, stats: stats, ts: now, nouv: NOUV === null ? null : (NOUV || []).slice(0, 200).map(function (x) { return x.replace(/<[^>]+>/g, ''); }) };
-    var send = [], seq = Promise.resolve();
-    for (var j = 0; j < recs.length; j += 3) send.push(recs.slice(j, j + 3));   // v5.24.2 : envois plus petits
-    send.forEach(function (part, q) { seq = seq.then(function () { msg('4/4 – Envoi vers Évolud : ' + (q + 1) + ' / ' + (send.length + 1), 82 + 16 * q / send.length); return api({ action: 'sync', since: now, records: part }); }); });
+    /* v6.48 (fait par Saïd OUFQIR) : envoi rapide. Les logements sont rangés dans des « tiroirs » fixes (selon leur n° UG) ;
+       seuls les tiroirs qui ont changé depuis le dernier envoi de cet appareil sont renvoyés, 3 envois en parallèle.
+       Le format lu par l'appli ne change pas (gammaD1…n mis bout à bout = le même JSON). */
+    var s = JSON.stringify(L), KS = 'evolud_gamma_envoi_v1', ST = {}; try { ST = JSON.parse(localStorage.getItem(KS) || '{}') || {}; } catch (e) { ST = {}; }
+    var hsh = function (t) { var h = 2166136261; for (var i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = (h * 16777619) >>> 0; } return h.toString(36) + ':' + t.length; };
+    var SLOT = 28000, PAR = 2, NB = 200;   /* nombre de tiroirs FIXE : même découpage sur le téléphone et le PC */
+    var tir = function (ug) { var h = 0; ug = String(ug); for (var i = 0; i < ug.length; i++) h = (h * 31 + ug.charCodeAt(i)) >>> 0; return h % NB; };
+    var B = []; for (var t = 0; t < NB; t++) B.push([]);
+    Object.keys(L).sort().forEach(function (ug) { B[tir(ug)].push(ug); });
+    var premier = true, slots = ['{'], trop = false;
+    B.forEach(function (lst) { var txt = lst.map(function (ug) { var e = (premier ? '' : ',') + JSON.stringify(ug) + ':' + JSON.stringify(L[ug]); premier = false; return e; }).join('');
+      for (var k = 0; k < PAR; k++) slots.push(txt.slice(k * SLOT, (k + 1) * SLOT)); if (txt.length > PAR * SLOT) trop = true; });
+    slots.push('}');
+    if (trop) { slots = []; for (var i2 = 0; i2 < s.length; i2 += SLOT) slots.push(s.slice(i2, i2 + SLOT)); NB = 0; }   /* secours : ancien découpage */
+    var now = Date.now(), by = C.n || '', H = slots.map(hsh), tout = !ST.H || ST.N !== NB || ST.n !== slots.length || (Date.now() - (ST.plein || 0)) > 7 * 864e5;
+    /* un tiroir dont un morceau a changé est renvoyé en entier (ses 2 morceaux viennent toujours du même envoi) */
+    var garde = slots.map(function (p, k) { if (tout || ST.H[k] !== H[k]) return false; if (NB && k >= 1 && k <= NB * PAR) { var b0 = 1 + Math.floor((k - 1) / PAR) * PAR; for (var q = b0; q < b0 + PAR; q++) if (ST.H[q] !== H[q]) return false; } return true; });
+    var recs = []; slots.forEach(function (p, k) { if (garde[k]) return; recs.push({ c: 'params', id: 'gammaD' + (k + 1), updatedAt: now, data: { id: 'gammaD' + (k + 1), v: p, updatedAt: now, by: by } }); });
+    var nAv = Math.max(ST.n || 0, tout ? slots.length + 15 : 0); for (var k2 = slots.length + 1; k2 <= nAv; k2++) recs.push({ c: 'params', id: 'gammaD' + k2, updatedAt: now, data: { id: 'gammaD' + k2, v: '', deleted: true, updatedAt: now, by: by } });
+    var meta = { date: TODAY, heure: HEURE, par: by, n: slots.length, stats: stats, ts: now, envoyes: recs.length, nouv: NOUV === null ? null : (NOUV || []).slice(0, 200).map(function (x) { return x.replace(/<[^>]+>/g, ''); }) };
+    var send = [], cur = [], taille = 0; recs.forEach(function (r) { var t = (r.data.v || '').length + 200; if (cur.length && (taille + t > 90000 || cur.length >= 40)) { send.push(cur); cur = []; taille = 0; } cur.push(r); taille += t; }); if (cur.length) send.push(cur);   /* paquets de ~90 Ko maximum */
+    var fait = 0, total = send.length;
+    msg('4/4 – Envoi vers Évolud : ' + (total ? total + ' paquet(s) à envoyer (' + recs.length + ' morceau(x) modifié(s) sur ' + slots.length + ')' : 'rien n\'a changé, envoi express'), 84);
+    var errE = null;
+    var seq = pool(send.map(function (x, i) { return i; }), 3, function (i) { return api({ action: 'sync', since: now, records: send[i] }).catch(function (e) { errE = e; throw e; }).then(function (r) { fait++; msg('4/4 – Envoi vers Évolud : ' + fait + ' / ' + total + ' <span style="opacity:.7">(seulement ce qui a changé)</span>', 84 + 14 * fait / Math.max(1, total)); return r; }); }, function () { });
+    seq = seq.then(function () { if (errE) throw errE; try { localStorage.setItem(KS, JSON.stringify({ N: NB, n: slots.length, H: H, plein: tout ? Date.now() : (ST.plein || Date.now()) })); } catch (e) { } });
     return seq.then(function () { return api({ action: 'sync', since: now, records: [{ c: 'params', id: 'gammaMaj', updatedAt: Date.now(), data: { id: 'gammaMaj', v: meta, updatedAt: Date.now(), by: by } }] }); }).then(function () { return stats; })
       .catch(function (e) { e.data = s; e.meta = meta; throw e; });
   }).then(function (st) {

@@ -2702,9 +2702,9 @@ function controleAmiante(ug) {
 function brancherVte() {
   var m = String(location.hash).match(/^#\/vte\/(\d{5,7})/); if (!m) { if (REC) { try { REC.stop(); } catch (e) { } REC = null; } return; }
   var box = document.getElementById('vpBox'); if (!box || document.getElementById('ixVte')) return;
-  var ug = m[1], SR = window.SpeechRecognition || window.webkitSpeechRecognition; style();
+  var ug = m[1], SR = null; style();   /* v6.47 : plus de micro */
   box.insertAdjacentHTML('beforeend', '<div id="ixVte" style="margin-top:10px;border-top:1px solid var(--line,#e3e7ee);padding-top:8px">' +
-    '<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><b class="grow">🎙️ VTE en 90 secondes</b>' + (SR ? '<button type="button" class="btn sm" id="ixMic">🎙️ Dicter mains libres</button>' : '<span class="small mut">Dictée : utilise le 🎤 du clavier dans la saisie rapide</span>') + '</div>' +
+    '<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><b class="grow">☢️ Contrôle amiante</b>' + '' + '</div>' +
     '<div id="ixLive" class="small mut" style="margin-top:4px"></div>' +
     '<div style="margin-top:8px"><b>☢️ Contrôle amiante en direct</b><div id="ixAm" class="small" style="margin-top:4px"></div></div></div>');
   controleAmiante(ug);
@@ -2877,14 +2877,14 @@ function pageDemo() {
   if (!peut()) return go('#/home');
   titre('✨ Démo direction'); style();
   var X = [['#/risque', '💶', 'Compteur de pénalités en direct', 'Le risque financier en euros. On cale une VTS, le compteur descend.'],
-    ['#/logements', '🎙️', 'VTE en 90 secondes', 'Dans une fiche VTE : on dicte, tout se coche, l\'amiante est contrôlée en direct.'],
+    ['#/logements', '☢️', 'Contrôle amiante en direct', 'Dans une fiche VTE : chaque prestation cochée est vérifiée avec le diag, au moment où on la coche.'],
     ['#/temps', '⏪', 'Machine à remonter le temps', 'Toute la vie d\'un logement, photos comprises : la preuve en 30 secondes.'],
     ['#/simu', '🔮', 'Simulateur « Et si… »', 'On bouge le planning, on voit les pénalités et le facturable changer.'],
     ['#/brief60', '☕', 'Brief de 60 secondes', 'Lu à voix haute chaque matin, avec 3 décisions à un bouton.'],
     ['#/cmddce', '⏸️', 'Commande + PGC', 'Aucune date déclenchée tant que la commande officielle et le PGC ne sont pas reçus.']];
   app().innerHTML = '<div class="ixHero"><div class="ixSub">Évolud Chantier</div><div style="font-size:24px;font-weight:900;margin:2px 0">✨ Mode présentation</div><div class="ixSub">Le chantier qui se pilote tout seul : données Gamma lues chaque jour, contrôles automatiques, décisions chiffrées.</div></div>' +
     '<div class="ixDemo">' + X.map(function (x, i) { return '<a href="' + x[0] + '" class="ixCard ixIn" style="animation-delay:' + (i * 70) + 'ms"><div class="row" style="align-items:center;gap:12px"><span style="font-size:30px">' + x[1] + '</span><div class="grow"><b>' + E(x[2]) + '</b><div class="small mut">' + E(x[3]) + '</div></div><span class="mut">›</span></div></a>'; }).join('') + '</div>' +
-    '<div class="small mut" style="margin:6px 2px">Pour la VTE en 90 s : ouvre une fiche VTE (Logements → un logement → VTE), la carte « ⚡ VTE assistée » contient la dictée et le contrôle amiante.</div>';
+    '<div class="small mut" style="margin:6px 2px">Contrôle amiante en direct : ouvre une fiche VTE (Logements → un logement → VTE), il est dans la carte « ⚡ VTE assistée ».</div>';
 }
 
 /* ======================================================================
@@ -3023,7 +3023,7 @@ window.addEventListener('orientationchange', function () { setTimeout(maj, 300);
  */
 (function () {
 'use strict';
-if (window.__evDicte) return; window.__evDicte = 1;
+return;   /* v6.47 : dictée champ par champ supprimée à la demande de Saïd */
 var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
 var N = function (s) { return ' ' + String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’']/g, ' ').replace(/[-–]/g, ' ').replace(/\s+/g, ' ') + ' '; };
 var NUM = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10 };
@@ -3450,7 +3450,7 @@ function brancherDictee() {
 }
 var t0 = null;
 (window.EVX_READY || Promise.resolve()).then(function () {
-  brancherDictee();
+  /* v6.47 : plus de dictée (brancherDictee retiré) */
   (function attendre() { var a = document.getElementById('app'); if (!a) return setTimeout(attendre, 500);
     new MutationObserver(function (M) { if (M.every(function (m) { return m.target.closest && m.target.closest('.ouRow'); })) return; clearTimeout(t0); t0 = setTimeout(brancherVte, 200); }).observe(a, { childList: true, subtree: true }); })();
 });
@@ -3517,7 +3517,7 @@ window.EvoludSans30 = { aRetirer: aRetirer };
  */
 (function () {
 'use strict';
-if (window.__evMicV) return; window.__evMicV = 1;
+return;   /* v6.47 : bouton violet de dictée supprimé à la demande de Saïd */
 var st = document.createElement('style'); st.id = 'micvCss';
 st.textContent = '#micV{position:fixed;right:16px;bottom:calc(200px + env(safe-area-inset-bottom));z-index:65;width:66px;height:66px;border-radius:50%;border:0;background:linear-gradient(135deg,#8e44ad,#6c2bd9);color:#fff;font-size:30px;box-shadow:0 6px 18px rgba(108,43,217,.45);cursor:pointer}' +
   '#micV.on{background:linear-gradient(135deg,#e74c3c,#c0392b);animation:micP 1.2s ease-in-out infinite}@keyframes micP{0%,100%{box-shadow:0 0 0 0 rgba(231,76,60,.6)}50%{box-shadow:0 0 0 14px rgba(231,76,60,0)}}' +
@@ -3632,7 +3632,7 @@ window.EvoludGarde = { etat: function () { return { H: H, W: W, C: C }; } };
  */
 (function () {
 'use strict';
-if (window.__evDicT) return; window.__evDicT = 1;
+return;   /* v6.47 : dictée → tâches supprimée à la demande de Saïd */
 var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
 var nz = function (s) { return ' ' + String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’'-]/g, ' ').replace(/\s+/g, ' ') + ' '; };
 var NOMP = { ENT: 'Entrée', SEJ: 'Séjour', CUI: 'Cuisine', CH1: 'Chambre 1', CH2: 'Chambre 2', CH3: 'Chambre 3', SDB: 'Salle de bain', WC: 'WC', DGT: 'Dégagement', PAL: 'Palier', ESC1: 'Escalier', COMB: 'Combles', CAVE: 'Cave', GAR: 'Garage', EXT: 'Extérieur' };
@@ -3941,4 +3941,118 @@ var t0 = null;
   new MutationObserver(function (M) { if (!surVte()) return; if (M.every(function (m) { return [].slice.call(m.addedNodes).every(function (n) { return n.dataset && n.dataset.supt; }); })) return; clearTimeout(t0); t0 = setTimeout(poser, 200); }).observe(a, { childList: true, subtree: true }); })();
 window.addEventListener('hashchange', function () { setTimeout(poser, 600); });
 window.EvoludSuppTache = { supprimer: supprimer };
+})();
+
+/* Évolud – v6.47 · 🧭 Préparation de visite automatique (agent « avant d'arriver sur site ») (v1.0) · fait par Saïd OUFQIR
+ * Palier 2 de la feuille de route « cerveau de chantier » : la veille, l'appli prépare chaque VTE sans IA externe, avec ce qu'elle sait déjà.
+ * Écran #/prepa : visites à venir (RDV VTE Gamma des 7 prochains jours) + n'importe quel logement (?ug=).
+ * Pour chaque logement, une fiche en 6 blocs, chacun tenu par un « expert » :
+ *  👤 Accès (locataire, téléphone, RDV) · 🏠 Typologie & mémoire collective (prestations habituelles et quantités médianes des logements
+ *  du même type / scénario) · 💶 Quantités (bon de commande + écarts constatés sur les logements du même type → « à mesurer en priorité »)
+ *  · ☢️ Amiante (diag, amiante repérée, zones non sondées, rappel : pas d'intervention sur une zone non diagnostiquée)
+ *  · ⚖️ Délais & droit d'intervenir (commande + PGC, VTS limite, pénalités) · ✅ Liste « à faire sur place ».
+ * Rien n'est rempli dans la VTE : la fiche propose, Saïd décide. Impression / PDF d'une fiche ou de toutes les visites.
+ */
+(function () {
+'use strict';
+if (window.__evPrepa) return; window.__evPrepa = 1;
+var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var fr = function (s) { return s ? String(s).slice(0, 10).split('-').reverse().join('/') : ''; };
+var r2 = function (v) { return Math.round(v * 100) / 100; };
+var f = function (v) { return v == null ? '–' : String(r2(v)).replace('.', ','); };
+var eur = function (n) { return Math.round(n || 0).toLocaleString('fr-FR') + ' €'; };
+var lg = function (ug) { try { return log(ug) || {}; } catch (e) { return {}; } };
+var G = function (ug) { return (window.GAMMA || {})[ug] || {}; };
+var auj = function () { try { return today(); } catch (e) { return new Date().toISOString().slice(0, 10); } };
+var plusJ = function (d, n) { var x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+var lab = function (n) { try { return window.prestLabel ? prestLabel(n) : n; } catch (e) { return n; } };
+function visites(nj) {
+  var td = auj(), fin = plusJ(td, nj || 7), L = [];
+  Object.keys(window.GAMMA || {}).forEach(function (ug) { var g = G(ug), d = String(g.vteRdv || '').slice(0, 10); if (!d || d < td || d > fin) return; if (typeof SEEDMAP !== 'undefined' && !SEEDMAP[ug]) return; try { var v = vteOf(ug); if (v && !v.deleted && v.date) return; } catch (e) { } L.push({ ug: ug, d: d, h: String(g.vteRdv || '').slice(11, 16) }); });
+  return L.sort(function (a, b) { return (a.d + a.h).localeCompare(b.d + b.h); });
+}
+function diag(ug) { try { var r = lg(ug).dga; if (r) return r; } catch (e) { } try { return (JSON.parse(localStorage.getItem('evolud_diagam_res_v1') || '{}') || {})[ug] || null; } catch (e) { return null; } }
+var NOMP = { ENT: 'Entrée', SEJ: 'Séjour', CUI: 'Cuisine', CH1: 'Chambre 1', CH2: 'Chambre 2', CH3: 'Chambre 3', SDB: 'SDB', WC: 'WC', DGT: 'Dégagement', DGT2: 'Dégagement 2', PAL: 'Palier', ESC1: 'Escalier', COMB: 'Combles', CAVE: 'Cave', GAR: 'Garage', EXT: 'Extérieur' };
+var NOMF = { plafond: 'plafonds', mur: 'murs', solsouple: 'sols souples', carrelage: 'carrelage', mastic: 'mastics', jointMaco: 'joints de menuiseries', jointDO: 'joints d\'ouvrants', appui: 'appuis', linteau: 'linteaux', pv: 'pare-vapeur', tresse: 'tresses', conduit: 'conduits', faience: 'faïence', plinthe: 'plinthes' };
+/* mémoire collective : écarts réel / commandé des logements du même type */
+function ecartsType(ug) {
+  var R = window.EvoludReelBdc; if (!R) return {};
+  var T = []; try { var P = (typeof PLANS !== 'undefined' && PLANS[ug]) || null, m = P && P.mod ? String(P.mod).split(' - ')[0].trim() : ''; if (m) T = (SEED.logements || []).map(function (s) { return String(s.ug); }).filter(function (u) { var Q = PLANS[u]; return u !== ug && Q && Q.mod && String(Q.mod).split(' - ')[0].trim() === m; }); } catch (e) { }
+  var out = {}; T.forEach(function (u) { var re = R.reel(u), c = R.commande(u); if (!c) return; Object.keys(re).forEach(function (k) { if (!c[k] || !c[k].q) return; var o = out[k] = out[k] || { n: 0, s: 0 }; o.n++; o.s += (re[k] - c[k].q) / c[k].q * 100; }); });
+  Object.keys(out).forEach(function (k) { out[k].moy = out[k].s / out[k].n; }); return out;
+}
+var NOMQ = { sBP: 'Soufflage BP', sBS: 'Soufflage BS', rEsc: 'Rampant escalier', rCom: 'Rampant combles', plan: 'Réfection plancher', men: 'Fenêtres', 'Porte BS': 'Porte BS', mur: 'Murs froids', rad: 'Radiateurs' };
+function fiche(ug, rdv) {
+  var l = lg(ug), g = G(ug), loc = g.loc || [], h = '', todo = [];
+  var P = null; try { P = (typeof PLANS !== 'undefined' && PLANS[ug]) || null; } catch (e) { }
+  var bloc = function (ic, t, c, col) { return '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#fff;border-left:5px solid ' + (col || '#2F5597') + '"><b>' + ic + ' ' + t + '</b><div class="small" style="margin-top:4px;line-height:1.55">' + c + '</div></div>'; };
+  h += '<div style="padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,#1F3864,#2F5597);color:#fff"><div style="font-size:18px;font-weight:800">' + E(ug) + ' · ' + E(l.a || '') + '</div><div class="small" style="opacity:.9">' + E(l.v || '') + (rdv ? ' · VTE le ' + fr(rdv.d) + (rdv.h ? ' à ' + rdv.h : '') : '') + (l.s ? ' · scénario ' + E(l.s) : '') + (P && P.mod ? ' · type ' + E(P.mod) : '') + '</div></div>';
+  /* 👤 accès */
+  h += bloc('👤', 'Accès', (loc[0] ? '<b>' + E(loc[0]) + '</b>' : '<span class="mut">locataire non lu dans Gamma</span>') + (loc[1] ? ' · 📞 <a href="tel:' + E(String(loc[1]).replace(/\s/g, '')) + '">' + E(loc[1]) + '</a>' : '') + (loc[2] ? ' · ' + E(loc[2]) : '') + (P && P.lv ? '<br>Plans disponibles : ' + P.lv.length + ' niveau(x)' : '<br><span class="mut">pas de plan dans l\'appli</span>'), '#5b6b8c');
+  if (!loc[1]) todo.push('Trouver le téléphone du locataire avant de partir');
+  /* 🏠 typologie / mémoire collective */
+  var S = null; try { S = window.EvoludVtePlus ? EvoludVtePlus.similaires(ug) : null; } catch (e) { }
+  h += bloc('🏠', 'Ce qu\'on trouve d\'habitude (mémoire des chantiers)', S ? S.n + ' logements (' + E(S.base) + ') :<br>' + S.L.slice(0, 12).map(function (x) { return '• ' + E(lab(x.n)) + ' <span class="mut">(' + Math.round(x.c / S.n * 100) + ' %' + (x.q != null ? ', ~' + f(x.q) + ' ' + E(x.u || '') : '') + ')</span>'; }).join('<br>') : '<span class="mut">Pas encore assez de VTE comparables (il en faut 3).</span>', '#2e7d32');
+  /* 💶 quantités */
+  var C = null, Ec = {}; try { C = window.EvoludReelBdc ? EvoludReelBdc.commande(ug) : null; Ec = ecartsType(ug); } catch (e) { }
+  var q = C ? Object.keys(C).map(function (k) { var e = Ec[k], alerte = e && Math.abs(e.moy) >= 10; if (alerte) todo.push('Mesurer précisément : ' + NOMQ[k] + ' (écart moyen ' + (e.moy > 0 ? '+' : '') + Math.round(e.moy) + ' % sur ce type)');
+    return '• ' + E(NOMQ[k] || k) + ' : <b>' + f(C[k].q) + '</b> commandé (' + eur(C[k].e) + ')' + (e ? ' <span style="color:' + (alerte ? '#c0581b' : '#5b6475') + '">→ sur ce type, le réel fait en moyenne ' + (e.moy > 0 ? '+' : '') + Math.round(e.moy) + ' % (' + e.n + ' logt)</span>' : ''); }).join('<br>') : '<span class="mut">Bon de commande pas encore lu (bouton Gamma).</span>';
+  h += bloc('💶', 'Quantités du bon de commande', q, '#e8892b');
+  /* ☢️ amiante */
+  var r = diag(ug), am = '';
+  if (!r) { am = '<b style="color:#C00000">Aucun diag amiante dans l\'appli</b> : le demander avant toute intervention.'; todo.unshift('⚠️ Pas de diag amiante : ne rien toucher, le demander au client'); }
+  else {
+    var S2 = r.S || [], pres = S2.filter(function (s) { return s[4] || /oui|pr[ée]sen/i.test(String(s[4] || '')); }), z = {}; S2.forEach(function (s) { (z[s[2]] = z[s[2]] || []).push(NOMP[s[1]] || s[0]); });
+    am = 'Diag du ' + fr(r.date) + ' · amiante : <b style="color:' + (/oui|pr[ée]sen/i.test(String(r.am || '')) ? '#C00000' : '#2e7d32') + '">' + E(r.am || '?') + '</b>';
+    if (pres.length) am += '<br>☣️ Repéré : ' + pres.map(function (s) { return E((NOMF[s[2]] || s[2]) + ' – ' + (NOMP[s[1]] || s[0])); }).join(', ');
+    if (Object.keys(z).length) am += '<br>Sondé : ' + Object.keys(z).map(function (k) { return E(NOMF[k] || k) + ' (' + E(z[k].slice(0, 4).join(', ')) + (z[k].length > 4 ? '…' : '') + ')'; }).join(' · ');
+    var it = (r.items || []).filter(Boolean); if (it.length) { am += '<br><b>À sonder / à vérifier :</b> ' + it.map(E).join(' · '); it.slice(0, 4).forEach(function (x) { todo.push('Amiante : repérer « ' + x + ' » avant d\'y intervenir'); }); }
+    am += '<div class="mut" style="margin-top:4px">Règle : pas d\'intervention sur une zone non diagnostiquée. Indique pour chaque tâche « 📍 Où ? » dans la VTE : l\'appli dira s\'il faut un complément.</div>';
+  }
+  h += bloc('☢️', 'Amiante – droit d\'intervenir', am, '#C00000');
+  /* ⚖️ délais */
+  var J = [];
+  try { var I = window.EvoludInnov; if (I) { var p = I.P(); J.push(p.recu ? 'Commande officielle + PGC reçus le ' + fr(p.recu) : '⏸️ Commande officielle + PGC <b>pas reçus</b> : la VTE se fait, mais aucun travaux ni date tant qu\'ils ne sont pas là'); } } catch (e) { }
+  try { var R0 = FIN.previsions(FIN.agg()).rows.filter(function (x) { return x.ug === ug; })[0]; if (R0) { if (R0.limVTS) J.push('VTS limite : <b>' + fr(R0.limVTS) + '</b>'); if (R0.pen) J.push('Pénalités déjà calculées : <b style="color:#C00000">' + eur(R0.pen) + '</b>'); } } catch (e) { }
+  try { var cv = window.cmdVal ? cmdVal(ug) : null; if (cv && cv.src) J.push(E(cv.src)); } catch (e) { }
+  h += bloc('⚖️', 'Délais & conditions', J.length ? J.join('<br>') : '<span class="mut">Rien de particulier.</span>', '#7030A0');
+  /* ✅ à faire sur place */
+  if (C && (C.men || C['Porte BS'])) todo.push('Prise de cotes des menuiseries (3 largeurs, 3 hauteurs, 2 diagonales)');
+  if (C && (C.sBP || C.sBS || C.rCom || C.rEsc || C.plan)) todo.push('Relever les surfaces 📏 (soufflage, rampants, plancher)');
+  todo.push('Photos : chaque zone de travaux + chaque zone amiante à sonder');
+  todo.push('Pour chaque tâche cochée : remplir « 📍 Où ? » (pièce + mur / plafond / sol)');
+  h += bloc('✅', 'À faire sur place', todo.map(function (t) { return '☐ ' + t; }).join('<br>'), '#1F3864');
+  return '<div class="prepaF" style="margin:12px 0;padding:10px;border-radius:16px;background:#eef2f8">' + h + '<div class="row noprint" style="gap:6px;margin-top:10px"><a class="btn sm" href="#/vte/' + E(ug) + '">📝 Ouvrir la VTE</a><a class="btn sm sec" href="#/logement/' + E(ug) + '">🏠 Fiche logement</a></div></div>';
+}
+function imprimer(html) {
+  var w = window.open('', '_blank'); if (!w) { try { toast('Autorise les fenêtres pour imprimer'); } catch (e) { } return; }
+  w.document.write('<html><head><meta charset="utf-8"><title>Préparation de visite</title><style>body{font:12px system-ui;margin:18px;color:#1F3864}.noprint{display:none}.prepaF{page-break-after:always}a{color:#1F3864}</style></head><body>' + html + '</body></html>'); w.document.close(); setTimeout(function () { w.print(); }, 500);
+}
+function page(a, q) {
+  try { if (!(typeof can === 'function' && can('conducteur', 'chef', 'direction'))) return go('#/home'); } catch (e) { }
+  try { title('🧭 Préparation de visite'); } catch (e) { }
+  q = q || {}; var ug = String(q.ug || '').replace(/\D/g, ''), V = visites(7), h = '';
+  h += '<div class="card" style="background:linear-gradient(135deg,#101c33,#1F3864);color:#fff;border:0"><div style="font-size:20px;font-weight:800">🧭 Préparation de visite</div><div class="small" style="opacity:.9">Tout ce qu\'il faut savoir avant d\'arriver : accès, habitudes du type de logement, quantités, amiante, délais, et la liste de ce qu\'il faut faire sur place.</div>' +
+    '<div class="row" style="gap:6px;margin-top:10px"><input id="ppU" inputmode="numeric" placeholder="N° UG" value="' + E(ug) + '" style="max-width:130px;color:#000"><button class="btn sm" id="ppGo" style="background:#e8892b;border:0">Préparer</button>' + (V.length ? '<button class="btn sm" id="ppAll" style="background:rgba(255,255,255,.15);border:0">🖨️ Toutes les visites (' + V.length + ')</button>' : '') + '</div></div>';
+  if (ug) h += fiche(ug, V.filter(function (v) { return v.ug === ug; })[0]) + '<div class="noprint"><button class="btn sm sec" id="ppOne">🖨️ Imprimer cette fiche</button></div>';
+  h += '<div class="card"><h3>📅 VTE des 7 prochains jours (' + V.length + ')</h3>' + (V.length ? V.map(function (v) { var l = lg(v.ug); return '<a class="it" href="#/prepa?ug=' + E(v.ug) + '" style="display:flex;gap:10px;align-items:center"><b style="min-width:92px">' + fr(v.d) + (v.h ? ' ' + v.h : '') + '</b><div class="grow">' + E(v.ug) + ' · ' + E(l.a || '') + '<div class="small mut">' + E(l.v || '') + '</div></div><span>›</span></a>'; }).join('') : '<div class="small mut">Aucun RDV VTE lu dans Gamma pour les 7 prochains jours. Tape un n° UG ci-dessus pour préparer n\'importe quel logement.</div>') + '</div>';
+  document.getElementById('app').innerHTML = h;
+  var go1 = function () { location.hash = '#/prepa?ug=' + encodeURIComponent(document.getElementById('ppU').value.trim()); };
+  document.getElementById('ppGo').onclick = go1; document.getElementById('ppU').onkeydown = function (e) { if (e.key === 'Enter') go1(); };
+  var b1 = document.getElementById('ppOne'); if (b1) b1.onclick = function () { imprimer(fiche(ug, V.filter(function (v) { return v.ug === ug; })[0])); };
+  var b2 = document.getElementById('ppAll'); if (b2) b2.onclick = function () { imprimer(V.map(function (v) { return fiche(v.ug, v); }).join('')); };
+}
+(window.EVX_READY || Promise.resolve()).then(function () {
+  (function reg() { if (typeof routes === 'undefined') return setTimeout(reg, 300); routes.prepa = page; if (/^#\/prepa/.test(location.hash) && typeof render === 'function') render(); })();
+  try { if (window.ACTIONS && ACTIONS.unshift) ACTIONS.unshift(['🧭 Préparation de visite (VTE à venir)', '#/prepa', '🧭']); } catch (e) { }
+  (function grp() { var O = window.EvoludOptions; if (!O || !O.GROUPES) return setTimeout(grp, 500); if (O.GROUPES.__pp) return; O.GROUPES.__pp = 1;
+    var g = O.GROUPES.filter(function (x) { return /VTE/.test(x[0]); })[0] || O.GROUPES[0]; g[1].unshift(['#/prepa', '🧭', 'Préparation de visite', 'la fiche avant d\'arriver sur site']); })();
+  /* bouton sur l'accueil (ligne de boutons) + sur la fiche logement */
+  (function attendre() { var a = document.getElementById('app'); if (!a) return setTimeout(attendre, 500);
+    var t0 = null; new MutationObserver(function () { clearTimeout(t0); t0 = setTimeout(function () {
+      var oh = document.getElementById('optHome'); if (oh && !document.getElementById('ppHome')) { var n = visites(1).length; var b = oh.querySelector('a,button'); var html = '<a class="btn sm" id="ppHome" href="#/prepa" style="background:#101c33;border:0;color:#fff">🧭 Préparer' + (n ? ' (' + n + ')' : '') + '</a>'; if (b && b.parentNode) b.parentNode.insertAdjacentHTML('afterbegin', html); }
+      var m = String(location.hash).match(/^#\/logement\/(\d{5,7})/); if (m && !document.getElementById('ppLog')) { var c = a.querySelector('.card'); if (c) c.insertAdjacentHTML('afterend', '<a id="ppLog" class="btn block sec" href="#/prepa?ug=' + m[1] + '" style="margin:8px 0">🧭 Préparer la visite de ce logement</a>'); }
+    }, 300); }).observe(a, { childList: true, subtree: true }); })();
+});
+window.EvoludPrepa = { fiche: fiche, visites: visites };
 })();
