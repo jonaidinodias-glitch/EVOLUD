@@ -2050,7 +2050,7 @@ function classer() {
     }
     var rdv = d10(g.vtsRdv);
     if (rdv && rdv > td) { out.prog.push(Object.assign(base, { d: rdv, h: String(g.vtsRdv || '').slice(11, 16) })); return; }
-    /* v6.43 (fait par Saïd OUFQIR) : commande officielle + DCE pas reçus → aucune date (ni travaux, ni VTS projetée, ni limite) */
+    /* v6.43 (fait par Saïd OUFQIR) : commande officielle + PGC pas reçus → aucune date (ni travaux, ni VTS projetée, ni limite) */
     var cvA = null; try { cvA = window.cmdVal ? cmdVal(ug) : null; } catch (e) { }
     if (cvA && cvA.wait) { out.att.push(Object.assign(base, { lim: '', d: '', pq: cvA.src || 'commande non validée' })); return; }
     /* v6.42 (fait par Saïd OUFQIR) : règle stricte — une VTS ne se déclenche que quand TOUS les travaux prévus sont finis.
@@ -2102,14 +2102,14 @@ function pageVts() {
   };
   var G = window.GAMMA || {}, maj = ''; try { var m = DB.params.gammaMaj && DB.params.gammaMaj.v; maj = m && (m.le || m.at || m.date) ? ' · données Gamma du ' + (typeof m.le === 'number' ? new Date(m.le).toLocaleString('fr-FR') : fr(String(m.le || m.at || m.date))) : ''; } catch (e) { }
   $('#app').innerHTML = '<div class="card" style="background:linear-gradient(135deg,#1F3864,#2F5597);color:#fff;border:0"><div class="row"><b class="grow" style="font-size:18px">🏁 VTS faites / à faire</b><span class="small" style="opacity:.85">au ' + fr(td) + E(maj) + '</span></div>' +
-    '<div class="kpis" style="margin-top:8px"><div class="kpi g"><div class="v">' + C.faite.length + '</div><div class="l">✅ VTS faites</div></div><div class="kpi"><div class="v">' + C.prog.length + '</div><div class="l">📅 programmées</div></div><div class="kpi o"><div class="v">' + C.aprog.length + '</div><div class="l">🏁 terminés, VTS à programmer</div></div><div class="kpi"><div class="v">' + C.proj.length + '</div><div class="l">🔨 travaux pas finis</div></div>' + (C.att.length ? '<div class="kpi"><div class="v">' + C.att.length + '</div><div class="l">⏸️ attente commande + DCE</div></div>' : '') + (retard ? '<div class="kpi r"><div class="v">' + retard + '</div><div class="l">⚠️ VTS prévue après la limite</div></div>' : '') + '</div>' +
+    '<div class="kpis" style="margin-top:8px"><div class="kpi g"><div class="v">' + C.faite.length + '</div><div class="l">✅ VTS faites</div></div><div class="kpi"><div class="v">' + C.prog.length + '</div><div class="l">📅 programmées</div></div><div class="kpi o"><div class="v">' + C.aprog.length + '</div><div class="l">🏁 terminés, VTS à programmer</div></div><div class="kpi"><div class="v">' + C.proj.length + '</div><div class="l">🔨 travaux pas finis</div></div>' + (C.att.length ? '<div class="kpi"><div class="v">' + C.att.length + '</div><div class="l">⏸️ attente commande + PGC</div></div>' : '') + (retard ? '<div class="kpi r"><div class="v">' + retard + '</div><div class="l">⚠️ VTS prévue après la limite</div></div>' : '') + '</div>' +
     '<div class="small" style="opacity:.9;margin-top:6px">Mis à jour chaque jour par le bouton « 🔄 Gamma → Évolud » (dates de VTS, RDV, fin de travaux, étapes Réalisation / Réception).</div>' +
     '<div class="row noprint" style="margin-top:8px"><button type="button" class="btn sm" id="vxXl" style="background:#fff;color:#1F3864">⬇️ Excel</button><a class="btn sm sec" href="#/avts">🏁 Terminés (tâches de l\'appli)</a></div></div>' +
     sec('aprog', '🏁', 'Travaux terminés → VTS à programmer', 'Uniquement les logements dont TOUS les travaux prévus sont finis (toutes les tâches Évolud terminées ; sans tâche : étape Réalisation « Ok » dans Gamma). VTS ni faite ni programmée. La colonne Preuve dit pourquoi.', C.aprog,
       [cUg, cAd, ['Fin des travaux', function (o) { return fr(o.fin) || '–'; }], ['VTS projetée', function (o) { return '<b>' + fr(o.d) + '</b>'; }], cLim, ['Preuve', function (o) { return '<span class="mut">' + E(o.pq) + '</span>'; }], cMt], 'var(--orange,#e8892b)') +
     sec('prog', '📅', 'VTS programmées', 'RDV de VTS à venir dans le planning Gamma.', C.prog, [cUg, cAd, ['RDV VTS', function (o) { return '<b>' + fr(o.d) + '</b>' + (o.h && o.h !== '00:00' ? ' ' + E(o.h) : ''); }], cLim, cMt], 'var(--blue,#2F5597)') +
     sec('proj', '🔨', 'Travaux pas encore finis', 'Au moins une tâche encore ouverte (ou Réalisation pas « Ok » dans Gamma). VTS projetée = fin prévue + 5 jours ouvrés ; « fin dépassée » = la date prévue est passée mais les travaux ne sont pas finis.', C.proj, [cUg, cAd, ['Travaux', function (o) { return (o.deb ? fr(o.deb) + ' → ' : '→ ') + (fr(o.fin) || '?') + (o.depasse ? '<br><b style="color:var(--red,#C00000)">fin dépassée</b>' : ''); }], ['VTS projetée', function (o) { return o.d ? '<b>' + fr(o.d) + '</b>' : '<span class="mut">à recaler</span>'; }], cLim, ['Preuve', function (o) { return '<span class="mut">' + E(o.pq) + '</span>'; }], cMt], '#8a96a8') +
-    (C.att.length ? sec('att', '⏸️', 'En attente commande officielle + DCE', 'VTE faites, mais le client n\'a pas encore envoyé la commande officielle ni le DCE : on ne déclenche pas les travaux, donc aucune date n\'est calculée. Date de réception à saisir dans 🧰 Options → « Commande + DCE ».', C.att, [cUg, cAd, ['Pourquoi', function (o) { return '<span class="mut">' + E(o.pq) + '</span>'; }], cMt], '#b0892b') : '') +
+    (C.att.length ? sec('att', '⏸️', 'En attente commande officielle + PGC', 'VTE faites, mais le client n\'a pas encore envoyé la commande officielle ni le PGC : on ne déclenche pas les travaux, donc aucune date n\'est calculée. Date de réception à saisir dans 🧰 Options → « Commande + PGC ».', C.att, [cUg, cAd, ['Pourquoi', function (o) { return '<span class="mut">' + E(o.pq) + '</span>'; }], cMt], '#b0892b') : '') +
     sec('faite', '✅', 'VTS faites', 'Date de VTS (appli, Gamma ou planning Excel). AR = avec réserves.', C.faite, [cUg, cAd, ['VTS le', function (o) { return o.d ? '<b>' + fr(o.d) + '</b>' : '<span class="mut">date non connue</span>'; }], ['Réserves', function (o) { return o.ar ? '<span style="color:var(--orange,#e8892b)">AR' + (o.nRes ? ' · ' + o.nRes + ' ouverte(s)' : '') + '</span>' : 'SR'; }], ['Source', function (o) { return '<span class="mut">' + E(o.src) + '</span>'; }], cMt], 'var(--green,#2e7d32)');
   document.querySelectorAll('[data-vx]').forEach(function (h) { h.onclick = function () { ouvert[h.dataset.vx] = !ouvert[h.dataset.vx]; pageVts(); }; });
   document.getElementById('vxXl').onclick = function () { excel(C); };
@@ -2118,7 +2118,7 @@ function excel(C) {
   var W = window.EvoludDiagTaches && EvoludDiagTaches.classeur; if (!W) { try { toast('Export indisponible'); } catch (e) { } return; }
   var L = function (k, lib, L0) { return L0.map(function (o) { return [lib, CHN[o.ch] || o.ch || '', +o.ug || o.ug, o.a, o.v, o.fin ? fr(o.fin) : '', o.d ? fr(o.d) : '', o.lim ? fr(o.lim) : '', k === 'faite' ? (o.ar ? 'AR' : 'SR') : '', o.pq || o.src || '', Math.round((o.mt || 0) * 100) / 100]; }); };
   var H = [['Catégorie', 'Chantier', 'UG', 'Adresse', 'Ville', 'Fin des travaux', 'Date VTS (faite / RDV / projetée)', 'VTS au plus tard', 'Réserves', 'Détail', 'Montant €']];
-  var rows = H.concat(L('aprog', 'Terminé → VTS à programmer', C.aprog), L('prog', 'VTS programmée', C.prog), L('proj', 'Travaux pas finis', C.proj), L('att', 'Attente commande + DCE', C.att), L('faite', 'VTS faite', C.faite));
+  var rows = H.concat(L('aprog', 'Terminé → VTS à programmer', C.aprog), L('prog', 'VTS programmée', C.prog), L('proj', 'Travaux pas finis', C.proj), L('att', 'Attente commande + PGC', C.att), L('faite', 'VTS faite', C.faite));
   var b = W([['VTS', rows, [24, 10, 9, 28, 20, 13, 18, 14, 9, 30, 11]]]);
   var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'VTS_faites_et_a_faire_' + auj() + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
 }
@@ -2463,12 +2463,12 @@ var t0 = null;
 window.EvoludOptions = { relancesData: relancesData, masquer: masquer, REDIR: REDIR, GROUPES: GROUPES };
 })();
 
-/* Évolud – v6.43 · ⏸️ Commande officielle + DCE, et ✨ 5 fonctions « démo direction » (v1.0) · fait par Saïd OUFQIR
- * 1) ⏸️ Règle de Saïd : « toutes les VTE faites depuis début novembre : pas encore reçu le DCE ni la commande officielle du client ;
- *    on ne déclenche pas de travaux tant que la commande et le DCE ne sont pas envoyés ; ne pas déclencher de date tant que je ne la donne pas ».
+/* Évolud – v6.43 · ⏸️ Commande officielle + PGC, et ✨ 5 fonctions « démo direction » (v1.0) · fait par Saïd OUFQIR
+ * 1) ⏸️ Règle de Saïd : « toutes les VTE faites depuis début novembre : pas encore reçu le PGC ni la commande officielle du client ;
+ *    on ne déclenche pas de travaux tant que la commande et le PGC ne sont pas envoyés ; ne pas déclencher de date tant que je ne la donne pas ».
  *    → cmdVal(ug) renvoie « en attente » pour toute VTE faite à partir du 01/11/2026 (réglable) sans date saisie sur le logement :
  *      pas de délai de démarrage, pas de VTS limite, pas de pénalité, pas de planification (plan de charge), pas de VTS projetée.
- *    → Écran #/cmddce : saisir la date de réception de la commande + DCE (un seul champ pour tous) ; les délais partent de cette date.
+ *    → Écran #/cmddce : saisir la date de réception de la commande + PGC (un seul champ pour tous) ; les délais partent de cette date.
  *      Une date saisie sur un logement (fiche logement, « Commande validée par le client le ») reste prioritaire.
  * 2) ✨ #/demo : mode présentation, 5 écrans :
  *    💶 #/risque  Compteur de pénalités en direct (on cale une VTS, le compteur descend)
@@ -2476,7 +2476,7 @@ window.EvoludOptions = { relancesData: relancesData, masquer: masquer, REDIR: RE
  *    ⏪ #/temps   Machine à remonter le temps d'un logement (historique + photos Gamma, lecture automatique, dossier PDF)
  *    🔮 #/simu    Simulateur « Et si… » (décalage / accélération : pénalités et facturable avant / après)
  *    ☕ #/brief60 Brief de 60 secondes lu à voix haute, avec 3 décisions à 1 bouton
- * Rien n'est enregistré par les écrans de démo (simulations), sauf la date commande + DCE (#/cmddce).
+ * Rien n'est enregistré par les écrans de démo (simulations), sauf la date commande + PGC (#/cmddce).
  */
 (function () {
 'use strict';
@@ -2523,7 +2523,7 @@ function style() {
 }
 
 /* ======================================================================
-   1) ⏸️ COMMANDE OFFICIELLE + DCE
+   1) ⏸️ COMMANDE OFFICIELLE + PGC
    ====================================================================== */
 var DEF = { depuis: '2026-11-01', recu: '' };
 function P() { try { var r = DB.params.cmdDce; return Object.assign({}, DEF, r && !r.deleted ? r.v : {}); } catch (e) { return Object.assign({}, DEF); } }
@@ -2539,8 +2539,8 @@ function brancherCmd() {
     var f = function (ug) {
       var r = c0(ug);
       try { if (!concerne(ug)) return r; var p = P(), d = vteD(ug);
-        if (p.recu) return { date: p.recu > d ? p.recu : d, src: 'commande officielle + DCE reçus le ' + fr(p.recu) };
-        return { wait: true, src: 'VTE du ' + fr(d) + ' : commande officielle + DCE pas encore reçus' }; } catch (e) { return r; }
+        if (p.recu) return { date: p.recu > d ? p.recu : d, src: 'commande officielle + PGC reçus le ' + fr(p.recu) };
+        return { wait: true, src: 'VTE du ' + fr(d) + ' : commande officielle + PGC pas encore reçus' }; } catch (e) { return r; }
     };
     f.__dce = 1; window.cmdVal = f;
   }
@@ -2555,14 +2555,14 @@ function enAttente() { return tousUg().filter(function (ug) { if (!dansCh(ug)) r
 function concernes() { return tousUg().filter(function (ug) { return dansCh(ug) && concerne(ug); }); }
 function pageCmd() {
   if (!peut()) return go('#/home');
-  titre('⏸️ Commande + DCE'); style();
+  titre('⏸️ Commande + PGC'); style();
   var p = P(), L = concernes(), W = enAttente();
-  var h = '<div class="ixHero"><div class="ixSub">Règle chantier</div><div style="font-size:20px;font-weight:800;margin:4px 0">⏸️ Pas de travaux sans commande officielle + DCE</div>' +
+  var h = '<div class="ixHero"><div class="ixSub">Règle chantier</div><div style="font-size:20px;font-weight:800;margin:4px 0">⏸️ Pas de travaux sans commande officielle + PGC</div>' +
     '<div class="ixSub">VTE faites à partir du <b>' + fr(p.depuis) + '</b> : tant que la date de réception n\'est pas saisie, Évolud ne calcule <b>aucune date</b> (démarrage, travaux, VTS, limite) et <b>aucune pénalité</b>.</div>' +
     '<div class="ixBig" style="margin-top:10px">' + (p.recu ? L.length : W.length) + '</div><div class="ixSub">' + (p.recu ? 'logements débloqués : délais comptés depuis le ' + fr(p.recu) : 'logements en attente, sans aucune date') + '</div></div>';
   h += '<div class="card"><h3>📅 Réglage</h3>' +
     '<label>VTE concernées : faites à partir du</label><input type="date" id="cdD" value="' + E(p.depuis) + '"' + (edite() ? '' : ' disabled') + '>' +
-    '<label style="margin-top:8px">Commande officielle + DCE reçus le <span class="mut small">(laisser vide tant que ce n\'est pas reçu)</span></label><input type="date" id="cdR" value="' + E(p.recu) + '"' + (edite() ? '' : ' disabled') + '>' +
+    '<label style="margin-top:8px">Commande officielle + PGC reçus le <span class="mut small">(laisser vide tant que ce n\'est pas reçu)</span></label><input type="date" id="cdR" value="' + E(p.recu) + '"' + (edite() ? '' : ' disabled') + '>' +
     (edite() ? '<div class="row" style="margin-top:8px;gap:6px"><button class="btn" id="cdS">Enregistrer</button>' + (p.recu ? '<button class="btn sec" id="cdX">Effacer la date de réception</button>' : '') + '</div>' : '<div class="small mut">Seul un conducteur ou un chef peut modifier.</div>') +
     '<div class="small mut" style="margin-top:6px">Une date saisie sur un logement (fiche logement → « Commande validée par le client le ») reste prioritaire. ' + (p.le ? 'Dernière modification le ' + new Date(p.le).toLocaleString('fr-FR') + (p.par ? ' par ' + E(p.par) : '') + '.' : '') + '</div></div>';
   h += '<div class="card"><h3>🏠 Logements concernés (' + L.length + ')</h3>' + (L.length ? '<div style="overflow:auto"><table class="t small"><tr><th>UG</th><th>Adresse</th><th>VTE</th></tr>' +
@@ -2570,8 +2570,8 @@ function pageCmd() {
   app().innerHTML = h;
   var s = document.getElementById('cdS'); if (s) s.onclick = function () {
     var d = document.getElementById('cdD').value || DEF.depuis, r = document.getElementById('cdR').value || '';
-    if (r && !confirm('Confirmer : commande officielle + DCE reçus le ' + fr(r) + ' ?\nLes délais (démarrage, VTS limite, pénalités) partiront de cette date pour ' + concernes().length + ' logement(s).')) return;
-    upsert('params', { id: 'cmdDce', v: { depuis: d, recu: r, le: Date.now(), par: (ME && ME.nom) || '' } }); toastS(r ? 'Date enregistrée : délais recalculés' : 'Enregistré : aucune date tant que la commande + DCE ne sont pas reçus'); pageCmd(); };
+    if (r && !confirm('Confirmer : commande officielle + PGC reçus le ' + fr(r) + ' ?\nLes délais (démarrage, VTS limite, pénalités) partiront de cette date pour ' + concernes().length + ' logement(s).')) return;
+    upsert('params', { id: 'cmdDce', v: { depuis: d, recu: r, le: Date.now(), par: (ME && ME.nom) || '' } }); toastS(r ? 'Date enregistrée : délais recalculés' : 'Enregistré : aucune date tant que la commande + PGC ne sont pas reçus'); pageCmd(); };
   var x = document.getElementById('cdX'); if (x) x.onclick = function () { if (!confirm('Effacer la date de réception ? Les logements repasseront « en attente », sans date.')) return; upsert('params', { id: 'cmdDce', v: Object.assign({}, P(), { recu: '', le: Date.now(), par: (ME && ME.nom) || '' }) }); pageCmd(); };
 }
 /* plan de charge : ces logements ne sont pas « scénario inconnu » mais en attente */
@@ -2580,9 +2580,9 @@ function patchCharge() {
     if (!/^#\/charge/.test(location.hash) || document.getElementById('ixChg')) return;
     var W = enAttente(); if (!W.length) return;
     var a = app(); if (!a || !a.firstElementChild) return;
-    a.insertAdjacentHTML('afterbegin', '<div class="card" id="ixChg" style="border-left:5px solid #b0892b"><b>⏸️ ' + W.length + ' logement(s) en attente de la commande officielle + DCE</b><div class="small mut">Ils ne sont pas planifiés : aucune date tant que la commande et le DCE ne sont pas reçus. <a href="#/cmddce">Saisir la date de réception ›</a></div></div>');
-    [].slice.call(a.querySelectorAll('a.it[href^="#/vte/"]')).forEach(function (x) { var u = (x.getAttribute('href').match(/\d{5,7}/) || [])[0]; if (u && W.indexOf(u) >= 0) x.innerHTML = x.innerHTML.replace('scénario inconnu', '⏸️ attente commande + DCE'); });
-  } catch (e) { console.warn('cmd DCE charge', e); }
+    a.insertAdjacentHTML('afterbegin', '<div class="card" id="ixChg" style="border-left:5px solid #b0892b"><b>⏸️ ' + W.length + ' logement(s) en attente de la commande officielle + PGC</b><div class="small mut">Ils ne sont pas planifiés : aucune date tant que la commande et le PGC ne sont pas reçus. <a href="#/cmddce">Saisir la date de réception ›</a></div></div>');
+    [].slice.call(a.querySelectorAll('a.it[href^="#/vte/"]')).forEach(function (x) { var u = (x.getAttribute('href').match(/\d{5,7}/) || [])[0]; if (u && W.indexOf(u) >= 0) x.innerHTML = x.innerHTML.replace('scénario inconnu', '⏸️ attente commande + PGC'); });
+  } catch (e) { console.warn('cmd PGC charge', e); }
 }
 
 /* ======================================================================
@@ -2618,7 +2618,7 @@ function pageRisque() {
     '<div class="ixSub" style="margin-top:6px">dont <b>' + eur(acq) + '</b> déjà acquis · <b style="color:#ffd28a">' + eur(evit) + '</b> encore évitables en calant les VTS au plus tôt</div>' +
     '<div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn sm" id="rkAll" style="background:#e8892b;border:0">⚡ Tout caler au plus tôt</button><button class="btn sm" id="rkRaz" style="background:rgba(255,255,255,.15);border:0;color:#fff">↺ Réinitialiser</button></div></div>' +
     '<div class="small mut" style="margin:8px 2px">Touche un logement pour simuler « VTS calée au plus tôt » : le compteur descend. Simulation seulement, rien n\'est enregistré. Estimation d\'après le délai global (montant ÷ ' + E(String((function () { try { return FIN.PF().penGlob; } catch (e) { return 3000; } })())) + ' par jour) et les pénalités déjà calculées par Évolud.' +
-    (X.att ? ' <b>⏸️ ' + X.att + ' logement(s) en attente commande + DCE</b> : aucune pénalité ne court.' : '') + '</div>' +
+    (X.att ? ' <b>⏸️ ' + X.att + ' logement(s) en attente commande + PGC</b> : aucune pénalité ne court.' : '') + '</div>' +
     (L.length ? '<div class="ixGrid" id="rkG">' + L.map(function (x) { return '<div class="ixTile ixIn' + (RS[x.ug] ? ' ok' : x.tot > x.mieux ? ' ixPulse' : '') + '" data-ug="' + E(x.ug) + '" style="background:' + coul(x) + '"><b>' + E(x.ug) + '</b>' + kE(RS[x.ug] ? x.mieux : x.tot) + '<div style="opacity:.85;font-size:10px">' + (RS[x.ug] ? '✔ calée ' + fr(x.cale) : 'VTS ' + fr(x.d)) + '</div></div>'; }).join('') + '</div>' : '<div class="card">✅ Aucune pénalité prévue sur les logements suivis.</div>') +
     '<div id="rkD"></div>';
   app().innerHTML = h;
@@ -2758,7 +2758,7 @@ function pageSimu() {
   var h = '<div class="ixHero"><div style="font-size:20px;font-weight:800">🔮 Simulateur « Et si… »</div><div class="ixSub">Bouge le planning, vois tout de suite l\'effet sur les pénalités et le facturable. Simulation seulement, rien n\'est modifié.</div></div>' +
     '<div class="ixCard"><b>Décaler les travaux et VTS non programmées</b> <span id="smDv" class="mut"></span><input type="range" class="ixRange" id="smDec" min="-4" max="6" step="1" value="' + SIM.dec + '">' +
     '<b style="display:block;margin-top:10px">Accélérer (renfort d\'équipes)</b> <span id="smAv" class="mut"></span><input type="range" class="ixRange" id="smAcc" min="0" max="50" step="5" value="' + SIM.acc + '">' +
-    '<div class="small mut">Les VTS déjà programmées dans Gamma ne bougent pas. ' + ((C.att || []).length ? '⏸️ ' + C.att.length + ' logement(s) en attente commande + DCE ne sont pas comptés (aucune date).' : '') + '</div></div>' +
+    '<div class="small mut">Les VTS déjà programmées dans Gamma ne bougent pas. ' + ((C.att || []).length ? '⏸️ ' + C.att.length + ' logement(s) en attente commande + PGC ne sont pas comptés (aucune date).' : '') + '</div></div>' +
     '<div id="smOut"></div>';
   app().innerHTML = h;
   var A = scenario(C, p, R, 0, 0);
@@ -2791,7 +2791,7 @@ function briefData() {
   if (retard.length) dec.push(['⚠️', 'Caler les VTS des ' + retard.length + ' logement(s) qui dépassent la limite', '#/risque', 'Voir le risque']);
   if (C.aprog.length) dec.push(['🏁', 'Programmer ' + C.aprog.length + ' VTS : travaux entièrement finis', '#/vtsx', 'Programmer']);
   if (Rl.B.length + Rl.D.length) dec.push(['📨', 'Relancer le client : ' + (Rl.B.length + Rl.D.length) + ' dossier(s) en attente', '#/relances', 'Relancer']);
-  if ((C.att || []).length && !P().recu) dec.push(['⏸️', C.att.length + ' VTE en attente commande officielle + DCE : à réclamer au client', '#/cmddce', 'Voir']);
+  if ((C.att || []).length && !P().recu) dec.push(['⏸️', C.att.length + ' VTE en attente commande officielle + PGC : à réclamer au client', '#/cmddce', 'Voir']);
   if (Rl.A.length) dec.push(['☢️', 'Demander ' + Rl.A.length + ' diag(s) amiante complémentaire(s)', '#/relances', 'Demander']);
   return { td: td, nouv: nouv, G: G, C: C, sem: sem, retard: retard, pen: pen, dec: dec.slice(0, 3) };
 }
@@ -2802,7 +2802,7 @@ function briefTexte(b) {
   t.push(b.sem.length ? b.sem.length + ' VTS programmée' + (b.sem.length > 1 ? 's' : '') + ' dans les 7 prochains jours.' : 'Aucune VTS programmée cette semaine.');
   t.push(b.C.aprog.length + ' logement' + (b.C.aprog.length > 1 ? 's' : '') + ' aux travaux entièrement finis attend' + (b.C.aprog.length > 1 ? 'ent leur' : ' sa') + ' VTS.');
   if (b.retard.length) t.push('Attention : ' + b.retard.length + ' VTS prévue' + (b.retard.length > 1 ? 's' : '') + ' après la date limite.');
-  if ((b.C.att || []).length) t.push(b.C.att.length + ' VTE restent en attente de la commande officielle et du DCE : aucune date n\'est déclenchée.');
+  if ((b.C.att || []).length) t.push(b.C.att.length + ' VTE restent en attente de la commande officielle et du PGC : aucune date n\'est déclenchée.');
   if (b.pen) t.push('Pénalités calculées à ce jour : ' + Math.round(b.pen).toLocaleString('fr-FR') + ' euros.');
   if (b.dec.length) t.push('Vos ' + b.dec.length + ' décision' + (b.dec.length > 1 ? 's' : '') + ' du jour : ' + b.dec.map(function (d, i) { return (i + 1) + ', ' + d[1]; }).join('. ') + '.');
   t.push('Bonne journée.');
@@ -2841,7 +2841,7 @@ function pageDemo() {
     ['#/temps', '⏪', 'Machine à remonter le temps', 'Toute la vie d\'un logement, photos comprises : la preuve en 30 secondes.'],
     ['#/simu', '🔮', 'Simulateur « Et si… »', 'On bouge le planning, on voit les pénalités et le facturable changer.'],
     ['#/brief60', '☕', 'Brief de 60 secondes', 'Lu à voix haute chaque matin, avec 3 décisions à un bouton.'],
-    ['#/cmddce', '⏸️', 'Commande + DCE', 'Aucune date déclenchée tant que la commande officielle et le DCE ne sont pas reçus.']];
+    ['#/cmddce', '⏸️', 'Commande + PGC', 'Aucune date déclenchée tant que la commande officielle et le PGC ne sont pas reçus.']];
   app().innerHTML = '<div class="ixHero"><div class="ixSub">Évolud Chantier</div><div style="font-size:24px;font-weight:900;margin:2px 0">✨ Mode présentation</div><div class="ixSub">Le chantier qui se pilote tout seul : données Gamma lues chaque jour, contrôles automatiques, décisions chiffrées.</div></div>' +
     '<div class="ixDemo">' + X.map(function (x, i) { return '<a href="' + x[0] + '" class="ixCard ixIn" style="animation-delay:' + (i * 70) + 'ms"><div class="row" style="align-items:center;gap:12px"><span style="font-size:30px">' + x[1] + '</span><div class="grow"><b>' + E(x[2]) + '</b><div class="small mut">' + E(x[3]) + '</div></div><span class="mut">›</span></div></a>'; }).join('') + '</div>' +
     '<div class="small mut" style="margin:6px 2px">Pour la VTE en 90 s : ouvre une fiche VTE (Logements → un logement → VTE), la carte « ⚡ VTE assistée » contient la dictée et le contrôle amiante.</div>';
@@ -2858,12 +2858,12 @@ var t0 = null;
     routes.cmddce = pageCmd; routes.risque = pageRisque; routes.temps = pageTemps; routes.simu = pageSimu; routes.brief60 = pageBrief; routes.demo = pageDemo;
     if (/^#\/(cmddce|risque|temps|simu|brief60|demo)\b/.test(location.hash) && typeof render === 'function') render();
   })();
-  try { if (window.ACTIONS && ACTIONS.unshift) { ACTIONS.unshift(['⏸️ Commande officielle + DCE (dates bloquées)', '#/cmddce', '⏸️']); ACTIONS.unshift(['✨ Démo direction (mode présentation)', '#/demo', '✨']); } } catch (e) { }
+  try { if (window.ACTIONS && ACTIONS.unshift) { ACTIONS.unshift(['⏸️ Commande officielle + PGC (dates bloquées)', '#/cmddce', '⏸️']); ACTIONS.unshift(['✨ Démo direction (mode présentation)', '#/demo', '✨']); } } catch (e) { }
   (function grp() {
     var O = window.EvoludOptions; if (!O || !O.GROUPES) return setTimeout(grp, 500);
     if (O.GROUPES.__ix) return; O.GROUPES.__ix = 1;
     O.GROUPES.unshift(['✨ Démo direction', [['#/demo', '✨', 'Mode présentation', 'les 5 écrans « waouh »'], ['#/risque', '💶', 'Pénalités en direct', 'compteur en euros, simulation'], ['#/temps', '⏪', 'Remonter le temps', 'vie d\'un logement, preuves, photos'], ['#/simu', '🔮', 'Simulateur « Et si… »', 'décaler, accélérer'], ['#/brief60', '☕', 'Brief 60 secondes', 'lu à voix haute, 3 décisions']]]);
-    O.GROUPES.forEach(function (g) { if (/VTS/.test(g[0]) && !g[1].some(function (x) { return x[0] === '#/cmddce'; })) g[1].unshift(['#/cmddce', '⏸️', 'Commande + DCE', 'aucune date tant que ce n\'est pas reçu']); });
+    O.GROUPES.forEach(function (g) { if (/VTS/.test(g[0]) && !g[1].some(function (x) { return x[0] === '#/cmddce'; })) g[1].unshift(['#/cmddce', '⏸️', 'Commande + PGC', 'aucune date tant que ce n\'est pas reçu']); });
   })();
   (function attendre() {
     var a = app(); if (!a) return setTimeout(attendre, 500);
@@ -3115,4 +3115,142 @@ function go() {
 }
 go();
 window.EvoludMext = { propre: propre };
+})();
+
+/* Évolud – v6.45 · ⏸️ Planning chemin de fer : pas de date sans commande officielle + PGC (v1.0) · fait par Saïd OUFQIR
+ * Demande de Saïd (03/12) : « tout ça c'est pas bon, on n'a pas reçu la commande ni le PGC du client, donc ces dates sont à supprimer ».
+ *  - la replanification (planning VERSION D) ne planifie plus les logements dont la VTE est faite depuis le 01/11 tant que la date
+ *    de réception commande + PGC n'est pas saisie (#/cmddce) : ils sortent de « 🆕 NEW réalisables vite » et de « Partie 1 à finir » ;
+ *  - une carte « ⏸️ En attente commande officielle + PGC » les liste, sans date ;
+ *  - bouton 🧹 pour retirer les dates déjà inscrites sur leurs tâches par « ✅ Inscrire les dates dans les tâches »
+ *    (les RDV pris avec le locataire ou à la main ne sont pas touchés). Confirmation demandée avant.
+ */
+(function () {
+'use strict';
+if (window.__evX30 && 1) return; window.__evX30 = 1;
+var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var fr = function (s) { return s ? String(s).slice(0, 10).split('-').reverse().join('/') : ''; };
+function vteXl(ug) { try { var X = typeof XLD !== 'undefined' ? XLD : (window.XLD || {}), n = (X.N || {})[ug], v = n && n[0]; if (!v) return ''; if (typeof v === 'number') return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10); var m = String(v).match(/^(\d{4}-\d{2}-\d{2})/) || String(v).match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? (m[3] ? m[3] + '-' + m[2] + '-' + m[1] : m[1]) : ''; } catch (e) { return ''; } }
+function bloque(ug) { try { var I = window.EvoludInnov; if (!I || I.P().recu) return false; if (I.concerne(ug)) return true;
+  var d = vteXl(ug); return !!(d && d >= I.P().depuis && !((log(ug) || {}).cmdV)); } catch (e) { return false; } }
+function brancher() {
+  if (typeof window.x30cls !== 'function') return setTimeout(brancher, 500);
+  if (window.x30cls.__dce) return;
+  var x0 = window.x30cls;
+  var f = function (ug, P) { var r = x0(ug, P); try { if (r && !/^(annul|vts|rien)$/.test(r.k) && bloque(ug)) { r.k = 'bloq'; r.why = '⏸️ Commande officielle + PGC pas reçus'; r.attCmd = true; } } catch (e) { } return r; };
+  f.__dce = 1; window.x30cls = f;
+}
+function tachesDatees() {
+  var out = []; try {
+    Object.values(DB.taches || {}).forEach(function (t) {
+      if (!t || t.deleted || !t.rdv || !t.rdv.date || ['terminee', 'gamma'].indexOf(t.statut) >= 0 || !bloque(String(t.ug))) return;
+      var L = t.rdvLog || [], d = L[L.length - 1];
+      if (d && d.type === 'planning' && /Replanification planning VERSION D/.test(d.txt || '') && d.rdv === t.rdv.date) out.push(t);
+    });
+  } catch (e) { }
+  return out;
+}
+function carte() {
+  if (!/^#\/geotemp/.test(location.hash) || document.getElementById('x45C')) return;
+  var c = document.getElementById('x30C'); if (!c) return;
+  var U = []; try { var X = typeof XLD !== 'undefined' ? XLD : (window.XLD || {}); U = Object.keys(X.N || {}).concat(Object.keys(X.D || {})).filter(function (u, i, a) { return a.indexOf(u) === i && bloque(u); }); } catch (e) { }
+  if (!U.length && !tachesDatees().length) return;
+  var T = tachesDatees(), adr = function (u) { try { return (log(u) || {}).a || ''; } catch (e) { return ''; } };
+  c.insertAdjacentHTML('afterbegin', '<div id="x45C" style="margin-bottom:10px;padding:10px;border-radius:10px;background:#fbf3e2;border-left:5px solid #b0892b">' +
+    '<b>⏸️ En attente commande officielle + PGC (' + U.length + ' logement' + (U.length > 1 ? 's' : '') + ')</b>' +
+    '<div class="small mut">VTE faites depuis le ' + fr((window.EvoludInnov && EvoludInnov.P().depuis) || '2026-11-01') + ' : pas de travaux ni de date tant que la commande et le PGC ne sont pas reçus. Ils ne sont plus planifiés ci-dessous. <a href="#/cmddce">Saisir la date de réception ›</a></div>' +
+    (U.length ? '<details style="margin-top:4px"><summary class="small">Voir la liste</summary><div class="small" style="line-height:1.6">' + U.map(function (u) { return '<a href="#/logement/' + E(u) + '">' + E(u) + '</a> ' + E(adr(u)); }).join('<br>') + '</div></details>' : '') +
+    (T.length ? '<div style="margin-top:6px"><button class="btn sm" id="x45R" style="background:#b0892b;border:0">🧹 Retirer les ' + T.length + ' date(s) déjà inscrite(s) sur leurs tâches</button><div class="small mut">Seulement les dates mises par « ✅ Inscrire les dates dans les tâches ». Les RDV pris avec le locataire ne bougent pas.</div></div>' : '') + '</div>');
+  var b = document.getElementById('x45R'); if (b) b.onclick = function () {
+    var L = tachesDatees(); if (!L.length) return;
+    if (!confirm('Retirer la date de ' + L.length + ' tâche(s) sur ' + new Set(L.map(function (t) { return t.ug; })).size + ' logement(s) en attente commande + PGC ?\nElles repassent « à planifier », sans date.')) return;
+    L.forEach(function (t) { var d = t.rdv.date; t.rdv = Object.assign({}, t.rdv, { date: '' }); t.statut = t.assignee ? 'affectee' : 'a_planifier';
+      t.rdvLog = (t.rdvLog || []).concat([{ ts: Date.now(), par: (window.ME && ME.id) || '', type: 'planning', txt: 'Date du ' + fr(d) + ' retirée : commande officielle + PGC pas reçus', rdv: '' }]); upsert('taches', t); });
+    try { if (window._pc) _pc.t = 0; } catch (e) { }
+    try { toast('🧹 ' + L.length + ' date(s) retirée(s)'); } catch (e) { }
+    try { window.__ordo = null; window.__x30 = null; } catch (e) { }
+    if (typeof render === 'function') render();
+  };
+}
+var t0 = null;
+(window.EVX_READY || Promise.resolve()).then(function () {
+  brancher();
+  (function attendre() { var a = document.getElementById('app'); if (!a) return setTimeout(attendre, 500);
+    new MutationObserver(function () { clearTimeout(t0); t0 = setTimeout(carte, 250); }).observe(a, { childList: true, subtree: true }); })();
+});
+window.EvoludX30 = { bloque: bloque, tachesDatees: tachesDatees };
+})();
+
+/* Évolud – v6.45 · 🔢 Nombre de tâches restant à faire, toujours visible (v1.0) · fait par Saïd OUFQIR
+ * Demande de Saïd : « combien de tâches restent à faire ? je veux un chiffre visible ».
+ *  - pastille rouge avec le nombre sur l'onglet 🛠️ Tâches de la barre du bas (visible partout) ;
+ *  - bandeau en haut de l'Accueil et de l'écran Tâches : total, détail par entreprise, et combien sont en attente commande + PGC.
+ * Tâche restante = tâche non supprimée, ni terminée, ni close par Gamma, sur un logement d'Évolud non annulé.
+ */
+(function () {
+'use strict';
+if (window.__evNbT) return; window.__evNbT = 1;
+var ENT = function (p) { try { return (typeof PREST_ENT !== 'undefined' && PREST_ENT[p]) || 'BBNE'; } catch (e) { return 'BBNE'; } };
+var nomE = function (e) { return /grosfil/i.test(e) ? 'MEXT' : e; };
+function annule(ug) { try { var A = (typeof XLD !== 'undefined' && XLD.A) || []; if (A.indexOf(ug) >= 0) return true; var x = window.EVO_XLD && EVO_XLD.A; return !!(x && x.indexOf && x.indexOf(ug) >= 0); } catch (e) { return false; } }
+function compter() {
+  var r = { n: 0, att: 0, lg: {}, e: {}, fut: 0, futAtt: 0 }, vus = {};
+  var garde = function (ug) { if (typeof SEEDMAP !== 'undefined' && !SEEDMAP[ug]) return false; if (annule(ug)) return false; try { if (typeof inCh === 'function' && !inCh(ug)) return false; } catch (e) { } return true; };
+  var bloq = function (ug) { try { return !!(window.EvoludX30 && EvoludX30.bloque(ug)); } catch (e) { return false; } };
+  var ajoute = function (ug, prest, futur) { r.n++; r.lg[ug] = 1; var e = nomE(ENT(prest)); r.e[e] = (r.e[e] || 0) + 1; var b = bloq(ug); if (b) r.att++; if (futur) { r.fut++; if (b) r.futAtt++; } };
+  try {
+    /* 1) tâches de l'appli encore ouvertes */
+    Object.values(DB.taches || {}).forEach(function (t) {
+      if (!t || t.deleted || !t.ug) return; var ug = String(t.ug);
+      (vus[ug] = vus[ug] || {})[String(t.prest || '').toLowerCase()] = 1;
+      if (['terminee', 'gamma'].indexOf(t.statut) >= 0 || !garde(ug)) return;
+      ajoute(ug, t.prest, false);
+    });
+    /* 2) v6.45 : travaux prévus mais pas encore en tâche (VTE de l'appli, puis « non » du planning Excel), dont les logements en attente commande + PGC */
+    var deja = function (ug, p) { return !!(vus[ug] && vus[ug][String(p || '').toLowerCase()]); };
+    var marque = function (ug, p) { (vus[ug] = vus[ug] || {})[String(p || '').toLowerCase()] = 1; };
+    Object.values(DB.vtes || {}).forEach(function (v) {
+      if (!v || v.deleted || !v.ug || !(v.date || v.validee)) return; var ug = String(v.ug); if (!garde(ug)) return;
+      Object.keys(v.prest || {}).forEach(function (p) { var st = String(v.prest[p] || '').toLowerCase(); if (!/^(a_faire|dp|non)$/.test(st) || deja(ug, p)) return; marque(ug, p); ajoute(ug, p, true); });
+    });
+    var X = typeof XLD !== 'undefined' ? XLD : (window.XLD || {});
+    var todoXl = function (ug) { var nw = (X.N || {})[ug], K = (X.K || {})[ug]; var L = nw ? (nw[4] || []).concat(nw[5] || []) : K ? (K[0] || []).concat(K[1] || []) : []; var done = ((X.D || {})[ug] || [])[2] || []; return L.filter(function (p) { return done.indexOf(p) < 0; }); };
+    Object.keys(X.N || {}).concat(Object.keys(X.D || {})).forEach(function (ug, i, A) {
+      if (A.indexOf(ug) !== i || !garde(ug)) return;
+      try { var st = ((X.D || {})[ug] || [])[0] || ((X.N || {})[ug] || [])[1] || ''; if (/^VTS/i.test(String(st))) return; } catch (e) { }
+      todoXl(ug).forEach(function (p) { if (deja(ug, p)) return; marque(ug, p); ajoute(ug, p, true); });
+    });
+  } catch (e) { console.warn('nb tâches', e); }
+  r.nl = Object.keys(r.lg).length; return r;
+}
+function css() {
+  if (document.getElementById('nbtCss')) return;
+  var s = document.createElement('style'); s.id = 'nbtCss';
+  s.textContent = 'nav.tabs a{position:relative}.nbtPill{position:absolute;top:2px;left:50%;margin-left:6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#C00000;color:#fff;font-size:11px;font-weight:800;line-height:18px;text-align:center;box-shadow:0 0 0 2px #fff}' +
+    '#nbtBan{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,#1F3864,#2F5597);color:#fff;border-radius:14px;padding:12px 14px;margin:8px 0;text-decoration:none}#nbtBan .v{font-size:34px;font-weight:900;line-height:1}#nbtBan .s{font-size:12px;opacity:.9}';
+  document.head.appendChild(s);
+}
+function maj() {
+  css(); var r = compter();
+  [].slice.call(document.querySelectorAll('nav.tabs a[href="#/taches"]')).forEach(function (a) {
+    var p = a.querySelector('.nbtPill'); if (!p) { p = document.createElement('span'); p.className = 'nbtPill'; a.appendChild(p); }
+    var tx = r.n > 999 ? '999+' : String(r.n); if (p.textContent !== tx) p.textContent = tx; var dsp = r.n ? '' : 'none'; if (p.style.display !== dsp) p.style.display = dsp;
+  });
+  if (!/^#\/(home|taches)?(\?|$)/.test(location.hash || '#/home') && location.hash) return;
+  var app = document.getElementById('app'); if (!app || !app.firstElementChild) return;
+  var det = Object.keys(r.e).sort(function (a, b) { return r.e[b] - r.e[a]; }).map(function (e) { return e + ' ' + r.e[e]; }).join(' · ');
+  var html = '<div class="v">' + r.n + '</div><div><b>tâche' + (r.n > 1 ? 's' : '') + ' restant à faire</b> sur ' + r.nl + ' logement' + (r.nl > 1 ? 's' : '') +
+    '<div class="s">' + det + (r.fut ? '<br>📋 dont ' + r.fut + ' prévue' + (r.fut > 1 ? 's' : '') + ' (VTE / planning Excel) pas encore créée' + (r.fut > 1 ? 's' : '') + ' en tâche' : '') + (r.att ? '<br>⏸️ dont ' + r.att + ' en attente commande + PGC (pas de date)' : '') + '</div></div>';
+  var b = document.getElementById('nbtBan');
+  if (!b) { app.insertAdjacentHTML('afterbegin', '<a id="nbtBan" href="#/taches">' + html + '</a>'); }
+  else if (b.innerHTML !== html) b.innerHTML = html;
+}
+var t0 = null;
+(window.EVX_READY || Promise.resolve()).then(function () {
+  (function attendre() { var a = document.getElementById('app'), n = document.getElementById('tabs'); if (!a) return setTimeout(attendre, 500);
+    var ob = new MutationObserver(function (M) { if (M.every(function (m) { return m.target.closest && m.target.closest('#nbtBan,.nbtPill'); })) return; clearTimeout(t0); t0 = setTimeout(maj, 300); });
+    ob.observe(a, { childList: true, subtree: true }); if (n) ob.observe(n, { childList: true, subtree: true });
+    setTimeout(maj, 800); setInterval(maj, 30000); })();
+});
+window.EvoludNbTaches = { compter: compter };
 })();
