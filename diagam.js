@@ -3456,3 +3456,166 @@ var t0 = null;
 });
 window.EvoludOuLire = lireOu;
 })();
+
+/* Évolud – v6.46 · 🧹 Plus aucune prestation ajoutée « par défaut » : retrait des trappes 30×30 automatiques (v1.0) · fait par Saïd OUFQIR
+ * Demande de Saïd : « supprime les trappes 30×30 systématiques dans tous les logements (scénario 13) ; je préfère rajouter les
+ * prestations moi-même, et c'est valable pour toutes les tâches ».
+ *  - v6.js : plus de logement « concerné » d'office, plus de création automatique de la tâche à l'ouverture de la fiche ;
+ *  - ici : bandeau (Accueil, Tâches, Trappes & amiante) pour supprimer en une fois les tâches « Trappes 30x30 » créées
+ *    automatiquement et pas commencées (aucune trappe posée, pas de RDV, pas mises par Saïd dans la VTE). Confirmation demandée.
+ *  - écran 30×30 : les logements activés d'office ne le sont plus (rien n'est effacé dans les murs déjà saisis).
+ */
+(function () {
+'use strict';
+if (window.__evSans30) return; window.__evSans30 = 1;
+var R30 = /30\s*[x*×]?\s*30/i;
+function dansVte(ug) { try { var v = vteOf(ug); return !!(v && v.prest && Object.keys(v.prest).some(function (k) { return R30.test(k) && /^(a_faire|dp|fait)$/i.test(String(v.prest[k] || '')); })); } catch (e) { return false; } }
+function posees(ug) { try { var t = (log(ug) || {}).tm || {}; return Object.keys(t).some(function (k) { return t[k] && (t[k].st === 'posee' || t[k].am); }); } catch (e) { return false; } }
+function aRetirer() {
+  var out = []; try {
+    Object.values(DB.taches || {}).forEach(function (t) {
+      if (!t || t.deleted || !R30.test(t.prest || '') || t.source !== 'trappes30') return;
+      if (['terminee', 'gamma', 'en_cours', 'rdv'].indexOf(t.statut) >= 0 || (t.rdv && t.rdv.date)) return;
+      if (dansVte(String(t.ug)) || posees(String(t.ug))) return;
+      out.push(t);
+    });
+  } catch (e) { }
+  return out;
+}
+function bandeau() {
+  if (!/^#\/(home|taches|tmur)?(\?|$)/.test(location.hash || '#/home') && location.hash) return;
+  try { if (!(typeof can === 'function' && can('conducteur', 'chef'))) return; } catch (e) { return; }
+  var app = document.getElementById('app'); if (!app || !app.firstElementChild) return;
+  var L = aRetirer(), b = document.getElementById('s30B');
+  if (!L.length) { if (b) b.remove(); return; }
+  var nl = {}; L.forEach(function (t) { nl[t.ug] = 1; });
+  var html = '<b>🧹 ' + L.length + ' tâche(s) « Trappes 30×30 » ajoutée(s) automatiquement</b> sur ' + Object.keys(nl).length + ' logement(s) (scénario 13, mur froid…). Pas commencées, pas dans tes VTE.' +
+    '<div class="row" style="margin-top:6px"><button class="btn sm" id="s30X" style="background:#b0892b;border:0">Supprimer ces tâches</button></div><div class="small mut">Tu ajoutes toi-même la prestation dans la VTE quand il en faut une.</div>';
+  if (!b) { app.insertAdjacentHTML('afterbegin', '<div class="card" id="s30B" style="border-left:5px solid #b0892b">' + html + '</div>'); b = document.getElementById('s30B'); }
+  else if (b.innerHTML !== html) b.innerHTML = html;
+  var x = document.getElementById('s30X'); if (x) x.onclick = function () {
+    var T = aRetirer(); if (!T.length) return;
+    if (!confirm('Supprimer ' + T.length + ' tâche(s) « Trappes 30×30 » ajoutée(s) automatiquement ?\nSeulement celles pas commencées (aucune trappe posée, pas de RDV) et absentes de tes VTE.')) return;
+    T.forEach(function (t) { upsert('taches', Object.assign({}, t, { deleted: true, delBy: (window.ME && ME.id) || '', delAt: Date.now(), motif: 'Trappe 30×30 ajoutée automatiquement : retirée à la demande de Saïd (prestation ajoutée à la main si besoin)' })); });
+    try { toast('🧹 ' + T.length + ' tâche(s) supprimée(s)'); } catch (e) { }
+    if (typeof render === 'function') render();
+  };
+}
+var t0 = null;
+(window.EVX_READY || Promise.resolve()).then(function () {
+  (function attendre() { var a = document.getElementById('app'); if (!a) return setTimeout(attendre, 500);
+    new MutationObserver(function (M) { if (M.every(function (m) { return m.target.closest && m.target.closest('#s30B'); })) return; clearTimeout(t0); t0 = setTimeout(bandeau, 350); }).observe(a, { childList: true, subtree: true }); })();
+});
+window.EvoludSans30 = { aRetirer: aRetirer };
+})();
+
+/* Évolud – v6.46 · 🎙️ Bouton violet de dictée toujours visible sur la VTE (v1.0) · fait par Saïd OUFQIR
+ * Demande de Saïd : « le bouton pour dicter la VTE doit être mis en évidence, toujours sur l'écran, il se balade, en violet ».
+ * Bouton rond violet qui suit l'écran (au-dessus de la barre du bas) : un appui = j'écoute, un 2e appui = j'arrête.
+ * Il pilote la dictée « 🎙️ Dicter la VT » : les champs se remplissent au fur et à mesure (prestations, quantités, menuiseries, endroits).
+ * Une bulle montre ce qui est entendu. Le micro de la carte « VTE assistée » est masqué (doublon).
+ */
+(function () {
+'use strict';
+if (window.__evMicV) return; window.__evMicV = 1;
+var st = document.createElement('style'); st.id = 'micvCss';
+st.textContent = '#micV{position:fixed;right:16px;bottom:calc(200px + env(safe-area-inset-bottom));z-index:65;width:66px;height:66px;border-radius:50%;border:0;background:linear-gradient(135deg,#8e44ad,#6c2bd9);color:#fff;font-size:30px;box-shadow:0 6px 18px rgba(108,43,217,.45);cursor:pointer}' +
+  '#micV.on{background:linear-gradient(135deg,#e74c3c,#c0392b);animation:micP 1.2s ease-in-out infinite}@keyframes micP{0%,100%{box-shadow:0 0 0 0 rgba(231,76,60,.6)}50%{box-shadow:0 0 0 14px rgba(231,76,60,0)}}' +
+  '#micVb{position:fixed;right:90px;bottom:calc(206px + env(safe-area-inset-bottom));z-index:65;max-width:60vw;background:#2b1a4a;color:#fff;font-size:12px;padding:8px 10px;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,.25);display:none}' +
+  '#ixMic{display:none!important}@media print{#micV,#micVb{display:none!important}}';
+document.head.appendChild(st);
+var surVte = function () { return /^#\/vte\/\d{5,7}/.test(location.hash); };
+function maj() {
+  var b = document.getElementById('micV'), bulle = document.getElementById('micVb'), dm = document.getElementById('dmic'), tx = document.getElementById('dtx');
+  if (!surVte() || !dm) { if (b) b.remove(); if (bulle) bulle.remove(); return; }
+  if (!b) { b = document.createElement('button'); b.id = 'micV'; b.type = 'button'; b.title = 'Dicter la VTE'; document.body.appendChild(b);
+    b.onclick = function () { var d = document.getElementById('dmic'); if (d) d.click(); setTimeout(maj, 100); }; }
+  if (!bulle) { bulle = document.createElement('div'); bulle.id = 'micVb'; document.body.appendChild(bulle); }
+  var on = /Arrêter/.test(dm.textContent || '');
+  b.classList.toggle('on', on); var ic = on ? '⏹️' : '🎙️'; if (b.textContent !== ic) b.textContent = ic;
+  var t = tx ? String(tx.value || '').trim() : '';
+  if (on) { bulle.style.display = 'block'; var s = '🔴 J\'écoute…' + (t ? '<br><i>' + t.slice(-120).replace(/[<>&]/g, '') + '</i>' : '<br><span style="opacity:.8">ex. « trappe BP, mur froid séjour 14 m², té thermostatique chambre 1 »</span>'); if (bulle.innerHTML !== s) bulle.innerHTML = s; }
+  else bulle.style.display = 'none';
+}
+setInterval(maj, 500);
+window.addEventListener('hashchange', function () { setTimeout(maj, 300); });
+})();
+
+/* Évolud – v6.46 · 🖱️ Gardien de position : la page ne saute plus jamais en haut toute seule (v2) · fait par Saïd OUFQIR
+ * Retour de Saïd (03/12, v6.45 en ligne) : « quand on regarde les lignes, la page remonte toute seule à chaque fois ».
+ * La v6.45 ne remettait la position qu'après un redessin complet, et abandonnait si l'on faisait défiler à la molette au même moment
+ * (justement le cas : on lit en tournant la molette). Certains écrans se redessinent aussi tout seuls sans passer par là.
+ * Gardien général : on retient la position choisie par l'utilisateur (molette, doigt, clavier, barre de défilement) ;
+ * si la page remonte d'un coup sans qu'il l'ait demandé (même écran), on la remet à sa place, y compris pendant que le contenu
+ * se recharge. Changer d'écran ramène toujours en haut, comme avant.
+ */
+(function () {
+'use strict';
+if (window.__evGardien) return; window.__evGardien = 1;
+var pos = { h: location.hash, y: window.scrollY }, main = 0, nav = 0, cible = null, essais = 0, prevY = window.scrollY, quoi = '';
+var bloque = function () { return /^#\/vte\//.test(location.hash) && window.EvoludStay; };   // la VTE a déjà son propre gardien (champ en cours)
+['wheel', 'touchstart', 'touchmove', 'keydown', 'mousedown', 'pointerdown'].forEach(function (ev) { window.addEventListener(ev, function (e) { main = Date.now(); cible = null; quoi = ev === 'keydown' ? 'k:' + (e.key || '') : ev; }, { passive: true, capture: true }); });
+window.addEventListener('hashchange', function () { nav = Date.now(); pos = { h: location.hash, y: 0 }; cible = null; });
+var pose = -1;
+function remettre() {
+  if (cible == null || location.hash !== pos.h) { cible = null; return; }
+  var y = window.scrollY;
+  if (essais > 0 && y > 60 && Math.abs(y - pose) > 120) { cible = null; return; }   // l'utilisateur a vraiment bougé la page ailleurs : on le laisse
+  var max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  window.scrollTo(0, Math.min(cible, max)); pose = window.scrollY; prevY = pose;
+  if (++essais < 40 && Math.abs(window.scrollY - cible) > 4) setTimeout(remettre, 80); else { pos.y = window.scrollY; cible = null; }
+}
+window.addEventListener('scroll', function () {
+  var y = window.scrollY, h = location.hash, saut = prevY - y; prevY = y;
+  if (h !== pos.h) { pos = { h: h, y: y }; return; }
+  if (Date.now() - nav < 600) { pos.y = y; return; }
+  /* une molette ou un doigt ne font pas remonter de 600 px d'un coup jusqu'en haut : ce saut-là vient de l'appli, même si l'on était en train de tourner la molette */
+  var brutal = saut > 600 && y < 60 && !/^k:(Home|PageUp)$/.test(quoi) && quoi !== 'mousedown';
+  var parMoi = Date.now() - main < 700 && !brutal;
+  if (parMoi) { if (cible == null) pos.y = y; return; }
+  if (cible != null) return;
+  if (y < pos.y - 150 && pos.y > 120 && !bloque()) { cible = pos.y; essais = 0; requestAnimationFrame(remettre); return; }   // saut vers le haut non demandé → on remet
+  if (y > pos.y) pos.y = y;   // descente faite par l'appli (ex. aller à une ligne) : on la garde
+}, { passive: true });
+window.EvoludGardien = { pos: function () { return pos; } };
+})();
+
+/* Évolud – v6.46 · 🖱️ La page ET les tableaux restent là où l'on regarde (v2) · fait par Saïd OUFQIR
+ * Saïd : « quand on regarde les lignes, la page remonte toute seule ; on doit rester sur la ligne qu'on regarde ».
+ * La v6.45 gardait la position de la page entière, mais pas celle des tableaux qui défilent à l'intérieur (listes .pw de 70 % de
+ * l'écran, où la molette fait défiler le tableau et non la page), ni les écrans redessinés sans passer par render().
+ * Ici : on retient en continu la position de la page et de chaque tableau défilant. Dès que l'écran est redessiné (quelle qu'en soit
+ * la cause) et qu'une position a sauté vers le haut sans geste de l'utilisateur, on la remet aussitôt.
+ */
+(function () {
+'use strict';
+if (window.__evGarde2) return; window.__evGarde2 = 1;
+var geste = 0, H = location.hash, W = 0, C = {}, enCours = false;
+['wheel', 'touchstart', 'touchmove', 'keydown', 'mousedown'].forEach(function (ev) { window.addEventListener(ev, function () { geste = Date.now(); }, { passive: true, capture: true }); });
+function defile(el) { if (!el || el === document.body || el === document.documentElement) return false; var s = getComputedStyle(el); return /(auto|scroll)/.test(s.overflowY + s.overflow) && el.scrollHeight > el.clientHeight + 4; }
+function cle(el) { if (el.id) return '#' + el.id; var app = document.getElementById('app'); if (!app) return ''; var c = String(el.className || '').trim(); var L = [].slice.call(app.querySelectorAll(c ? '.' + c.split(/\s+/).map(CSS.escape).join('.') : el.tagName)); return el.tagName + '.' + c + ':' + L.indexOf(el); }
+function trouver(k) { if (k.charAt(0) === '#') return document.getElementById(k.slice(1)); var m = k.match(/^([A-Z0-9]+)\.(.*):(-?\d+)$/); if (!m) return null; var app = document.getElementById('app'); if (!app) return null; var L = [].slice.call(app.querySelectorAll(m[2] ? '.' + m[2].split(/\s+/).map(CSS.escape).join('.') : m[1])); return L[+m[3]] || null; }
+/* positions retenues : page + tableaux qui défilent */
+window.addEventListener('scroll', function (e) {
+  if (enCours) return;
+  if (location.hash !== H) { H = location.hash; W = 0; C = {}; return; }
+  var t = e.target;
+  if (t === document || t === window) { if (Date.now() - geste < 1500 || window.scrollY > W) W = window.scrollY; return; }
+  if (t && t.closest && t.closest('#app') && defile(t)) { var k = cle(t); if (k && (Date.now() - geste < 1500 || t.scrollTop > (C[k] || 0))) C[k] = t.scrollTop; }
+}, { passive: true, capture: true });
+function remettre() {
+  if (location.hash !== H || Date.now() - geste < 250) return;
+  enCours = true;
+  try {
+    if (W > 60 && window.scrollY < W - 80) { var max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight); window.scrollTo(0, Math.min(W, max)); }
+    Object.keys(C).forEach(function (k) { var el = trouver(k); if (el && C[k] > 30 && el.scrollTop < C[k] - 40) el.scrollTop = C[k]; });
+  } catch (e) { }
+  setTimeout(function () { enCours = false; }, 60);
+}
+var t0 = null;
+(function attendre() { var a = document.getElementById('app'); if (!a) return setTimeout(attendre, 400);
+  new MutationObserver(function () { if (location.hash !== H) return; clearTimeout(t0); remettre(); t0 = setTimeout(remettre, 120); setTimeout(remettre, 450); setTimeout(remettre, 1200); })
+    .observe(a, { childList: true, subtree: true }); })();
+window.addEventListener('hashchange', function () { H = location.hash; W = 0; C = {}; });
+window.EvoludGarde = { etat: function () { return { H: H, W: W, C: C }; } };
+})();
