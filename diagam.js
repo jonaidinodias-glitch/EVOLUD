@@ -3901,3 +3901,44 @@ function page() {
 });
 window.EvoludReelBdc = { donnees: donnees, commande: commande, reel: reel };
 })();
+
+/* Évolud – v6.46 · 🗑️ Supprimer une tâche depuis la VTE (plan + listes) (v1.0) · fait par Saïd OUFQIR
+ * Demande de Saïd : « dans les VTE, je dois pouvoir supprimer une tâche, la retirer du plan et des tâches, avec un bouton supprimer ».
+ * Sur #/vte : un bouton 🗑️ à côté de chaque tâche (liste sous le plan, carte « 🎙️ Tâches dictées », autres listes de tâches de la page).
+ * Confirmation demandée. La tâche est retirée (supprimée, gardée dans l'historique) et son point disparaît du plan.
+ * Si c'était la dernière tâche ouverte de cette prestation, la prestation est aussi décochée dans la VTE (sinon elle serait recréée
+ * à la validation de la VTE).
+ */
+(function () {
+'use strict';
+if (window.__evSupT) return; window.__evSupT = 1;
+var surVte = function () { return /^#\/vte\/\d{5,7}/.test(location.hash); };
+function supprimer(id) {
+  var t = DB.taches && DB.taches[id]; if (!t || t.deleted) return;
+  var lab = (window.prestLabel ? prestLabel(t.prest) : t.prest) + (t.precision ? ' – ' + t.precision : '');
+  if (!confirm('Supprimer la tâche ' + (t.n ? 'n° ' + t.n + ' ' : '') + '« ' + lab + ' » ?\nElle sera retirée du plan et des tâches.')) return;
+  upsert('taches', Object.assign({}, t, { deleted: true, delBy: (window.ME && ME.id) || '', delAt: Date.now(), motif: 'Supprimée depuis la VTE' }));
+  var reste = []; try { reste = tachesOf(t.ug).filter(function (x) { return x && !x.deleted && x.id !== id && x.prest === t.prest && ['terminee', 'gamma'].indexOf(x.statut) < 0; }); } catch (e) { }
+  if (!reste.length) { var sg = [].slice.call(document.querySelectorAll('.seg[data-n]')).filter(function (s) { return s.getAttribute('data-n') === t.prest; })[0]; var b = sg && sg.querySelector('button[data-v=""]'); if (b && !b.classList.contains('on')) b.click(); }
+  try { if (window.PV && PV.place === id) PV.place = null; } catch (e) { }
+  try { refreshPlan(); } catch (e) { }
+  try { toast('🗑️ Tâche supprimée' + (!reste.length ? ' · prestation décochée dans la VTE' : '')); } catch (e) { }
+}
+function poser() {
+  if (!surVte()) return;
+  [].slice.call(document.querySelectorAll('#app a[href^="#/tache/"]:not(.pin)')).forEach(function (a) {
+    var id = decodeURIComponent(a.getAttribute('href').split('/')[2] || ''); if (!id || !(DB.taches && DB.taches[id])) return;
+    var dedans = a.classList.contains('it'), deja = dedans ? a.querySelector('[data-supt]') : (a.nextElementSibling && a.nextElementSibling.dataset && a.nextElementSibling.dataset.supt);
+    if (deja) return;
+    var b = document.createElement('button'); b.type = 'button'; b.dataset.supt = id; b.title = 'Supprimer la tâche'; b.textContent = '🗑️';
+    b.style.cssText = 'border:1px solid #f0c2c2;background:#fff5f5;color:#C00000;border-radius:8px;padding:2px 7px;margin-left:6px;cursor:pointer;font-size:14px;flex:0 0 auto';
+    if (dedans) a.appendChild(b); else a.insertAdjacentElement('afterend', b);
+  });
+}
+document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-supt]'); if (!b) return; e.preventDefault(); e.stopPropagation(); supprimer(b.dataset.supt); }, true);
+var t0 = null;
+(function attendre() { var a = document.getElementById('app'); if (!a) return setTimeout(attendre, 500);
+  new MutationObserver(function (M) { if (!surVte()) return; if (M.every(function (m) { return [].slice.call(m.addedNodes).every(function (n) { return n.dataset && n.dataset.supt; }); })) return; clearTimeout(t0); t0 = setTimeout(poser, 200); }).observe(a, { childList: true, subtree: true }); })();
+window.addEventListener('hashchange', function () { setTimeout(poser, 600); });
+window.EvoludSuppTache = { supprimer: supprimer };
+})();
