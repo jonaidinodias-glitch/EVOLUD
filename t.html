@@ -57,6 +57,9 @@ footer{text-align:center;font-size:11.5px;color:var(--mut);margin-top:16px}
   document.getElementById('ug').textContent = 'ÉVOLUD · UG ' + d.u;
   document.getElementById('adr').textContent = d.a || ('Logement ' + d.u);
   document.getElementById('dt').textContent = 'État au ' + (d.d || '?') + (d.c ? ' · Conducteur de travaux : ' + d.c : '');
+  /* v6.57 – QR vivant (fait par Saïd OUFQIR) : si l'appli Évolud est installée et connectée sur ce téléphone, on ouvre l'état EN DIRECT (tâches faites / restantes) */
+  var live = false; try { live = !!localStorage.getItem('evolud_k') && !/[?&]fige=1/.test(location.search); } catch (e) { }
+  if (live) { m.innerHTML = '<div class="card" style="text-align:center;padding:24px">🟢 Ouverture de l\'état en direct dans l\'appli Évolud…<br><a href="?fige=1' + location.hash + '" style="font-size:13px">voir la fiche imprimée</a></div>'; location.replace('./#/qrvivant/' + encodeURIComponent(d.u)); return; }
   var h2 = '', tot = 0, fait = 0;
   if (d.w) h2 += '<div class="card warn">⚠️ ' + esc(d.w) + '</div>';
   (d.g || []).forEach(function (g) {
@@ -68,7 +71,7 @@ footer{text-align:center;font-size:11.5px;color:var(--mut);margin-top:16px}
   }
   if (!tot && !(d.tr && d.tr.length)) h2 += '<div class="card empty">Aucun travail enregistré pour ce logement à la date d\'impression.</div>';
   if (tot) h2 = '<div class="card"><h2><span>Avancement</span><span>' + fait + ' / ' + tot + '</span></h2><div class="prog"><i style="width:' + Math.round(fait / tot * 100) + '%"></i></div></div>' + h2;
-  h2 += '<footer>Liste figée au moment de l\'impression de l\'étiquette.<br>Bouygues Bâtiment Nord-Est · Évolud Chantier – conçu et développé par Saïd OUFQIR</footer>';
+  h2 += '<footer>Liste au ' + esc(d.d || '?') + '. Avec l\'appli Évolud connectée, ce QR ouvre l\'état en direct (tâches faites et restantes).<br>Bouygues Bâtiment Nord-Est · Évolud Chantier – conçu et développé par Saïd OUFQIR</footer>';
   m.innerHTML = h2;
   }
 })();
