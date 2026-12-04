@@ -4056,3 +4056,531 @@ function page(a, q) {
 });
 window.EvoludPrepa = { fiche: fiche, visites: visites };
 })();
+
+
+
+/* Évolud – v6.48 · 🗺️ Carte des logements en travaux + 🚛 site de gestion des déchets (v1.0) · fait par Saïd OUFQIR
+ * Demande de Saïd (04/12) : carte de toutes les adresses Gamma, points proportionnels au nombre de logements en travaux,
+ * géocodage sans deviner (adresses non localisées listées à part), légende ; puis recommandation pour la gestion des déchets
+ * (site de Bruay existant + éventuel point complémentaire), tableau comparatif, flux de déchets, hypothèses et vérifications.
+ * Écran #/dechets. Rien n'est inventé :
+ *  - géocodage par la Base Adresse Nationale (api-adresse.data.gouv.fr, service public), fait dans le navigateur, gardé en mémoire
+ *    (localStorage + params « geoB* » partagés) ; résultat refusé si score < 0,6 ; « rue seulement » signalé ;
+ *  - temps / distances routières : moteur OSRM (serveur public de démonstration OpenStreetMap), affichés « indicatifs » ;
+ *    s'il ne répond pas, seules les distances à vol d'oiseau sont montrées, et marquées comme telles ;
+ *  - site de Bruay : aucune donnée dans l'appli → adresse, flux acceptés et capacité saisis par Saïd (« non confirmé » sinon).
+ */
+(function () {
+'use strict';
+if (window.__evDechets) return; window.__evDechets = 1;
+var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var nz = function (s) { return String(s || '').toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); };
+var lg = function (ug) { try { return log(ug) || {}; } catch (e) { return {}; } };
+var G = function (ug) { return (window.GAMMA || {})[ug] || {}; };
+var auj = function () { try { return today(); } catch (e) { return new Date().toISOString().slice(0, 10); } };
+var KG = 'evolud_geo_ban_v1', GEO = {}; try { GEO = JSON.parse(localStorage.getItem(KG) || '{}') || {}; } catch (e) { GEO = {}; }
+var commune = function (v) { var n = nz(v); if (/^bruay/.test(n)) return 'Bruay-la-Buissière'; if (/^marles/.test(n)) return 'Marles-les-Mines'; if (/^noeux/.test(n)) return 'Nœux-les-Mines'; if (/^hersin/.test(n)) return 'Hersin-Coupigny'; return String(v || '').trim(); };
+/* ---------- statut « en travaux » ---------- */
+function statut(ug) {
+  var g = G(ug), td = auj(), l = lg(ug), seed = (typeof SEEDMAP !== 'undefined' && SEEDMAP[ug]) || {};
+  var X = typeof XLD !== 'undefined' ? XLD : (window.EVO_XLD || {}), ann = (X.A || []).indexOf(ug) >= 0, st = String(((X.D || {})[ug] || [])[0] || seed.st || '');
+  if (ann) return { t: false, r: 'annulé (planning)', c: 'ann' };
+  var vtsFaite = (g.vts || []).some(function (d) { return d && d <= td; }) || /VTS r[ée]alis/i.test(st);
+  if (vtsFaite) return { t: false, r: 'VTS faite (travaux terminés)', c: 'fini' };
+  var reali = String(((g.ph || [])[2] || [])[0] || '');
+  if (/cours|d[ée]marr/i.test(reali)) return { t: true, r: 'Gamma – étape Réalisation « ' + reali + ' »', c: 'gam' };
+  if (/travaux en cours/i.test(st)) return { t: true, r: 'Statut « Travaux en cours » (planning)', c: 'pla' };
+  var deb = String(g.deb || '').slice(0, 10), fin = String(g.fin || '').slice(0, 10);
+  if (deb && deb <= td && (!fin || fin >= td)) return { t: true, r: 'Travaux planifiés en cours dans Gamma (' + deb.split('-').reverse().join('/') + ' → ' + (fin ? fin.split('-').reverse().join('/') : '?') + ')', c: 'dat' };
+  return { t: false, r: st || 'pas de travaux en cours', c: 'non' };
+}
+/* ---------- adresses regroupées ---------- */
+function adresses() {
+  try { if (window.mergeExtra) mergeExtra(); } catch (e) { }
+  var U = {}; (SEED.logements || []).forEach(function (s) { U[String(s.ug)] = 1; }); Object.keys(window.GAMMA || {}).forEach(function (u) { if (/^\d{5,7}$/.test(u)) U[u] = 1; });
+  var A = {}, sansAdr = [];
+  Object.keys(U).forEach(function (ug) { var l = lg(ug), a = String(l.a || '').trim(), v = commune(l.v); if (!a) { sansAdr.push(ug); return; }
+    var k = nz(a).replace(/\b(rue|r|avenue|av|place|pl|chemin|ch|impasse|imp|cite|allee|bd|boulevard|residence|res)\b/g, function (m) { return { r: 'rue', av: 'avenue', pl: 'place', ch: 'chemin', imp: 'impasse', bd: 'boulevard', res: 'residence' }[m] || m; }) + '|' + nz(v);
+    var o = A[k] = A[k] || { k: k, a: a, v: v, ugs: [], tr: [], raisons: {} }; var s = statut(ug); o.ugs.push(ug); if (s.t) { o.tr.push(ug); o.raisons[s.c] = (o.raisons[s.c] || 0) + 1; } });
+  return { L: Object.keys(A).map(function (k) { return A[k]; }), sansAdr: sansAdr, nUg: Object.keys(U).length };
+}
+/* ---------- géocodage BAN (une seule fois par adresse) ---------- */
+function chargerGeoPartage() { try { var m = DB.params.geoBanMeta; m = m && !m.deleted && m.v; if (!m || !m.n) return; var s = ''; for (var i = 1; i <= m.n; i++) { var p = DB.params['geoB' + i]; if (!p || p.deleted || typeof p.v !== 'string') return; s += p.v; } var o = JSON.parse(s); Object.keys(o).forEach(function (k) { if (!GEO[k]) GEO[k] = o[k]; }); } catch (e) { } }
+function partager() { try { localStorage.setItem(KG, JSON.stringify(GEO)); } catch (e) { } try { var s = JSON.stringify(GEO), n = 0; for (var i = 0; i < s.length; i += 28000) { n++; upsert('params', { id: 'geoB' + n, v: s.slice(i, i + 28000) }); } upsert('params', { id: 'geoBanMeta', v: { n: n, le: Date.now(), nb: Object.keys(GEO).length } }); } catch (e) { } }
+function geocode1(o) {
+  var q = o.a + ' ' + o.v; return fetch('https://api-adresse.data.gouv.fr/search/?limit=1&q=' + encodeURIComponent(q)).then(function (r) { if (!r.ok) throw new Error('BAN ' + r.status); return r.json(); }).then(function (j) {
+    var f = j.features && j.features[0]; if (!f) return { ok: false, why: 'introuvable' };
+    var p = f.properties || {}, c = f.geometry.coordinates; if (p.score < 0.6) return { ok: false, why: 'score trop faible (' + Math.round(p.score * 100) + ' %) : ' + p.label };
+    if (nz(p.city).slice(0, 5) !== nz(o.v).slice(0, 5)) return { ok: false, why: 'commune différente : ' + p.label };
+    return { ok: true, la: +c[1].toFixed(6), lo: +c[0].toFixed(6), s: +p.score.toFixed(2), ty: p.type, lab: p.label };
+  });
+}
+function geocoder(L, prog) {
+  var todo = L.filter(function (o) { return !GEO[o.k]; }), i = 0, fait = 0, erreurs = 0;
+  return new Promise(function (ok) { if (!todo.length) return ok({ n: 0, e: 0 });
+    function next() { if (i >= todo.length) return; var o = todo[i++];
+      geocode1(o).then(function (r) { GEO[o.k] = r; }).catch(function () { erreurs++; }).then(function () { fait++; prog(fait, todo.length); if (fait % 50 === 0) try { localStorage.setItem(KG, JSON.stringify(GEO)); } catch (e) { } if (fait === todo.length) { partager(); ok({ n: fait, e: erreurs }); } else setTimeout(next, 30); }); }
+    for (var j = 0; j < 4; j++) next(); });
+}
+/* ---------- outils géo ---------- */
+function dist(a, b) { var R = 6371, t = Math.PI / 180, dLa = (b.la - a.la) * t, dLo = (b.lo - a.lo) * t, x = Math.sin(dLa / 2) * Math.sin(dLa / 2) + Math.cos(a.la * t) * Math.cos(b.la * t) * Math.sin(dLo / 2) * Math.sin(dLo / 2); return 2 * R * Math.asin(Math.sqrt(x)); }
+function osrm(src, dst) {
+  var pts = [src].concat(dst), url = 'https://router.project-osrm.org/table/v1/driving/' + pts.map(function (p) { return p.lo + ',' + p.la; }).join(';') + '?sources=0&annotations=duration,distance';
+  return fetch(url).then(function (r) { if (!r.ok) throw new Error('OSRM ' + r.status); return r.json(); }).then(function (j) { if (j.code !== 'Ok') throw new Error(j.code); return dst.map(function (d, i) { return { min: j.durations[0][i + 1] / 60, km: j.distances[0][i + 1] / 1000 }; }); });
+}
+function kmeans2(P) {
+  if (P.length < 4) return null; var c = [P[0], P.reduce(function (m, p) { return dist(p, P[0]) > dist(m, P[0]) ? p : m; }, P[0])], g = [];
+  for (var it = 0; it < 20; it++) { g = [[], []]; P.forEach(function (p) { g[dist(p, c[0]) <= dist(p, c[1]) ? 0 : 1].push(p); }); c = g.map(function (L, i) { if (!L.length) return c[i]; var w = L.reduce(function (s, p) { return s + p.w; }, 0); return { la: L.reduce(function (s, p) { return s + p.la * p.w; }, 0) / w, lo: L.reduce(function (s, p) { return s + p.lo * p.w; }, 0) / w }; }); }
+  return { c: c, g: g };
+}
+/* ---------- site de Bruay (saisi) ---------- */
+var FLUX = [['inertes', 'Inertes (béton, briques, tuiles, céramiques)'], ['terres', 'Terres excavées'], ['bois', 'Bois'], ['metaux', 'Métaux'], ['platre', 'Plâtre'], ['plastiques', 'Plastiques'], ['carton', 'Papier / carton'], ['verre', 'Verre (menuiseries)'], ['isolants', 'Isolants (laines, PSE…)'], ['dib', 'Déchets résiduels en mélange'], ['dd', 'Déchets dangereux (peintures, colles, emballages souillés…)'], ['deee', 'DEEE (VMC, radiateurs électriques, lampes, piles)'], ['amiante', 'Amiante (conditionné)']];
+var SITE0 = { adr: '76 rue du Canada, 62700 Bruay-la-Buissière', flux: {}, cap: '', role: 'Base vie (adresse donnée par Saïd le 04/12)', geo: null };
+function site() { try { var p = DB.params.siteDechets; return Object.assign({}, SITE0, p && !p.deleted ? p.v : {}); } catch (e) { return { adr: '', flux: {}, cap: '', role: '', geo: null }; } }
+/* ---------- flux de déchets selon les travaux réellement prévus ---------- */
+function besoins(actifs) {
+  var C = {}, am = 0;
+  actifs.forEach(function (ug) { var s = (typeof SEEDMAP !== 'undefined' && SEEDMAP[ug]) || {}, pr = Object.assign({}, s.pr || {});
+    try { var v = vteOf(ug); if (v && v.prest) Object.keys(v.prest).forEach(function (k) { if (/a_faire|dp|fait/.test(v.prest[k])) pr[k] = v.prest[k]; }); } catch (e) { }
+    Object.keys(pr).forEach(function (k) { if (pr[k] && !/annul/.test(pr[k])) C[k] = (C[k] || 0) + 1; });
+    var r = null; try { r = window.EvoludDiag ? EvoludDiag.resOf(ug) : lg(ug).dga; } catch (e) { } if ((r && r.am === 'OUI') || (s.dg && String(s.dg.am || '').trim())) am++; });
+  var has = function (re) { return Object.keys(C).filter(function (k) { return re.test(k); }).reduce(function (s, k) { return s + C[k]; }, 0); };
+  return { C: C, am: am, men: has(/MEXT|PE$|PORTE|FENETRE/i), plat: has(/plafond|trappe|doublage|GC|plat/i), iso: has(/souffl|rampant|isol|mur.?froid|comble/i), vmc: has(/vmc|vmr/i), rad: has(/radiat|thermo/i), gc: has(/^GC$|ma[çc]onn|bouch|planch/i), bois: has(/d[ée]talon|plancher|porte/i) };
+}
+/* ---------- page ---------- */
+var CARTE = null, ROUTE = null;
+function chargerLeaflet() { if (window.L && L.map) return Promise.resolve(); return new Promise(function (ok, ko) { var c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(c); var s = document.createElement('script'); s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'; s.onload = ok; s.onerror = function () { ko(new Error('Leaflet')); }; document.head.appendChild(s); }); }
+function page() {
+  try { if (!(typeof can === 'function' && can('conducteur', 'chef', 'direction'))) return go('#/home'); } catch (e) { }
+  try { title('🗺️ Chantiers & déchets'); } catch (e) { }
+  chargerGeoPartage();
+  var D = adresses(), L = D.L, S = site(), nTr = L.reduce(function (s, o) { return s + o.tr.length; }, 0), aTr = L.filter(function (o) { return o.tr.length; }).length;
+  var geo = L.filter(function (o) { return GEO[o.k] && GEO[o.k].ok; }), non = L.filter(function (o) { return GEO[o.k] && !GEO[o.k].ok; }), reste = L.filter(function (o) { return !GEO[o.k]; });
+  var raisons = {}; L.forEach(function (o) { Object.keys(o.raisons).forEach(function (c) { raisons[c] = (raisons[c] || 0) + o.raisons[c]; }); });
+  var h = '<div class="card" style="background:linear-gradient(135deg,#1F3864,#2F5597);color:#fff;border:0"><div style="font-size:20px;font-weight:800">🗺️ Logements en travaux & gestion des déchets</div>' +
+    '<div class="kpis" style="margin-top:10px"><div class="kpi"><div class="v">' + L.length + '</div><div class="l">adresses Gamma (' + D.nUg + ' logements)</div></div><div class="kpi o"><div class="v">' + nTr + '</div><div class="l">logements en travaux sur ' + aTr + ' adresses</div></div><div class="kpi"><div class="v">' + geo.length + '</div><div class="l">adresses localisées</div></div><div class="kpi ' + (non.length ? 'r' : '') + '"><div class="v">' + (non.length + D.sansAdr.length) + '</div><div class="l">non localisées</div></div></div>' +
+    (reste.length ? '<div style="margin-top:8px"><button class="btn sm" id="dcGeo" style="background:#e8892b;border:0">📍 Localiser ' + reste.length + ' adresse(s) (Base Adresse Nationale)</button> <span class="small" style="opacity:.85">une seule fois, puis gardé en mémoire</span><div id="dcProg" class="small"></div></div>' : '') + '</div>';
+  h += '<div class="card"><div id="dcMap" style="height:62vh;min-height:360px;border-radius:12px;background:#e9edf3"></div>' +
+    '<div class="small" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px"><b>Légende</b><span><svg width="34" height="20"><circle cx="10" cy="10" r="6" fill="#C00000" fill-opacity=".55" stroke="#C00000"/></svg>1 logement en travaux</span><span><svg width="34" height="24"><circle cx="12" cy="12" r="10" fill="#C00000" fill-opacity=".55" stroke="#C00000"/></svg>3</span><span><svg width="40" height="30"><circle cx="15" cy="15" r="14" fill="#C00000" fill-opacity=".55" stroke="#C00000"/></svg>6 (surface ∝ nombre)</span><span><svg width="20" height="20"><circle cx="10" cy="10" r="3" fill="#fff" stroke="#8a93a3"/></svg>aucun logement en travaux</span><span>■ site de Bruay (saisi)</span><span>✚ centre de gravité des travaux</span></div></div>';
+  h += '<details class="card"><summary><b>Comment les logements « en travaux » sont comptés</b></summary><div class="small" style="line-height:1.6">Un logement compte s\'il n\'est ni annulé ni déjà en VTS faite, et si l\'un de ces critères est vrai (dans cet ordre) :<br>1. Gamma, étape « Réalisation » à « En cours / démarré » : <b>' + (raisons.gam || 0) + '</b><br>2. Statut « Travaux en cours » du planning : <b>' + (raisons.pla || 0) + '</b><br>3. Dates de travaux Gamma qui encadrent aujourd\'hui : <b>' + (raisons.dat || 0) + '</b><br>Les lignes sont regroupées par adresse (numéro + voie + commune, accents et abréviations unifiés : « R » = « rue », « Bruay La Buissiere » = « Bruay-la-Buissière »).</div></details>';
+  h += '<div class="card"><h3>🏭 Site de Bruay</h3><div class="small mut">Aucune information sur ce site dans Évolud : saisis ce que tu sais. Tant que ce n\'est pas confirmé, l\'analyse le marque « non confirmé ».</div>' +
+    '<label>Adresse du site</label><input id="dcAdr" value="' + E(S.adr) + '" placeholder="ex. n°, rue, Bruay-la-Buissière">' +
+    '<label style="margin-top:6px">Rôle actuel</label><input id="dcRole" value="' + E(S.role) + '" placeholder="ex. base vie + bennes de regroupement">' +
+    '<label style="margin-top:6px">Capacité / surface connue</label><input id="dcCap" value="' + E(S.cap) + '" placeholder="laisser vide si inconnu">' +
+    '<div style="margin-top:6px"><b class="small">Flux acceptés (confirmés)</b><br>' + FLUX.map(function (f) { return '<label class="small" style="display:inline-flex;gap:4px;margin:3px 10px 3px 0"><input type="checkbox" data-fl="' + f[0] + '"' + (S.flux[f[0]] ? ' checked' : '') + '>' + E(f[1]) + '</label>'; }).join('') + '</div>' +
+    '<button class="btn sm" id="dcSite" style="margin-top:6px">Enregistrer et localiser</button> <span class="small" id="dcSiteM">' + (S.geo ? '📍 ' + E(S.geo.lab) : (S.adr ? '⚠️ pas encore localisé' : '')) + '</span></div>';
+  h += '<div class="card" id="dcAna"><h3>📊 Analyse et recommandation</h3><div class="small mut">' + (geo.length ? 'Calcul en cours…' : 'Localise d\'abord les adresses.') + '</div></div>';
+  var B = besoins([].concat.apply([], L.map(function (o) { return o.tr; })));
+  h += fluxHtml(B);
+  h += '<div class="card"><h3>📍 Adresses non localisées (' + (non.length + D.sansAdr.length) + ')</h3>' + (non.length + D.sansAdr.length ? '<div class="small" style="max-height:240px;overflow:auto;line-height:1.6">' + non.map(function (o) { return E(o.a + ', ' + o.v) + ' <span class="mut">(' + o.ugs.length + ' logt, ' + o.tr.length + ' en travaux) – ' + E(GEO[o.k].why) + '</span>'; }).join('<br>') + (D.sansAdr.length ? '<br><b>Sans adresse dans Évolud :</b> ' + D.sansAdr.map(E).join(', ') : '') + '</div>' : '<div class="small mut">Aucune.</div>') + (reste.length ? '<div class="small mut">' + reste.length + ' adresse(s) pas encore traitée(s).</div>' : '') + '</div>';
+  h += sourcesHtml();
+  document.getElementById('app').innerHTML = h;
+  var bg = document.getElementById('dcGeo'); if (bg) bg.onclick = function () { bg.disabled = true; geocoder(L, function (d, n) { var p = document.getElementById('dcProg'); if (p) p.textContent = 'Localisation : ' + d + ' / ' + n; }).then(function (r) { try { toast('📍 ' + r.n + ' adresse(s) traitée(s)' + (r.e ? ', ' + r.e + ' erreur(s) réseau' : '')); } catch (e) { } page(); }); };
+  document.getElementById('dcSite').onclick = function () {
+    var adr = document.getElementById('dcAdr').value.trim(), fl = {}; [].slice.call(document.querySelectorAll('[data-fl]')).forEach(function (c) { if (c.checked) fl[c.dataset.fl] = 1; });
+    var v = { adr: adr, role: document.getElementById('dcRole').value.trim(), cap: document.getElementById('dcCap').value.trim(), flux: fl, geo: null, le: Date.now() };
+    var fin = function () { upsert('params', { id: 'siteDechets', v: v }); page(); };
+    if (!adr) return fin();
+    geocode1({ a: adr, v: (adr.match(/bruay/i) ? 'Bruay-la-Buissière' : '') || adr.split(',').pop() }).then(function (r) { if (r.ok) v.geo = { la: r.la, lo: r.lo, lab: r.lab }; else document.getElementById('dcSiteM').textContent = '⚠️ ' + r.why; fin(); }).catch(function () { fin(); });
+  };
+  if (S.adr && !S.geo && !window.__dcTry) { window.__dcTry = 1; geocode1({ a: S.adr, v: 'Bruay-la-Buissière' }).then(function (r) { var m = document.getElementById('dcSiteM'); if (!r.ok) { if (m) m.textContent = '⚠️ ' + r.why; return; } upsert('params', { id: 'siteDechets', v: Object.assign({}, S, { geo: { la: r.la, lo: r.lo, lab: r.lab }, le: Date.now() }) }); page(); }).catch(function () { var m = document.getElementById('dcSiteM'); if (m) m.textContent = '⚠️ site non localisé (pas de réseau ?)'; }); }
+  dessiner(L, S, geo);
+}
+function dessiner(L, S, geo) {
+  chargerLeaflet().then(function () {
+    var el = document.getElementById('dcMap'); if (!el) return;
+    if (CARTE) { try { CARTE.remove(); } catch (e) { } CARTE = null; }
+    CARTE = window.L.map(el, { preferCanvas: true });
+    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(CARTE);
+    var bounds = [], pts = [];
+    geo.filter(function (o) { return !o.tr.length; }).forEach(function (o) { var g = GEO[o.k]; window.L.circleMarker([g.la, g.lo], { radius: 3, color: '#8a93a3', weight: 1, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(E(o.a + ', ' + o.v) + '<br>0 logement en travaux (' + o.ugs.length + ' logement(s) Gamma)').addTo(CARTE); bounds.push([g.la, g.lo]); });
+    geo.filter(function (o) { return o.tr.length; }).sort(function (a, b) { return b.tr.length - a.tr.length; }).forEach(function (o) { var g = GEO[o.k], n = o.tr.length; pts.push({ la: g.la, lo: g.lo, w: n, v: o.v, a: o.a });
+      window.L.circleMarker([g.la, g.lo], { radius: Math.min(26, 6 * Math.sqrt(n)), color: '#C00000', weight: 1, fillColor: '#C00000', fillOpacity: .55 }).bindTooltip('<b>' + E(o.a + ', ' + o.v) + '</b><br>' + n + ' logement(s) en travaux' + (o.ugs.length > n ? ' sur ' + o.ugs.length : '') + '<br>UG ' + E(o.tr.join(', ')) + (g.ty === 'street' ? '<br><i>position = rue (numéro non trouvé)</i>' : '')).addTo(CARTE); bounds.push([g.la, g.lo]); });
+    if (S.geo) { window.L.marker([S.geo.la, S.geo.lo], { icon: window.L.divIcon({ html: '<div style="width:18px;height:18px;background:#1F3864;border:2px solid #fff;box-shadow:0 0 0 2px #1F3864"></div>', className: '', iconSize: [18, 18] }) }).bindTooltip('<b>Site de Bruay</b><br>' + E(S.geo.lab) + (S.role ? '<br>' + E(S.role) : '')).addTo(CARTE); bounds.push([S.geo.la, S.geo.lo]); }
+    var W = pts.reduce(function (s, p) { return s + p.w; }, 0);
+    if (W) { var cg = { la: pts.reduce(function (s, p) { return s + p.la * p.w; }, 0) / W, lo: pts.reduce(function (s, p) { return s + p.lo * p.w; }, 0) / W }; window.L.marker([cg.la, cg.lo], { icon: window.L.divIcon({ html: '<div style="font:900 22px system-ui;color:#7030A0;text-shadow:0 0 3px #fff">✚</div>', className: '', iconSize: [22, 22] }) }).bindTooltip('Centre de gravité des logements en travaux (pondéré)').addTo(CARTE); }
+    if (bounds.length) CARTE.fitBounds(bounds, { padding: [20, 20] }); else CARTE.setView([50.48, 2.55], 11);
+    analyser(pts, S);
+  }).catch(function () { var el = document.getElementById('dcMap'); if (el) el.innerHTML = '<div class="small" style="padding:14px">Fond de carte indisponible (pas de réseau ?). Les chiffres ci-dessous restent valables.</div>'; });
+}
+/* ---------- v6.49b · couverture « 10 min max » (demande de Saïd 04/12 : « max distance de 10 min ») ---------- */
+var SEUIL_K = 'evolud_dechets_seuil_v1';
+function seuil() { var v = 10; try { v = +(localStorage.getItem(SEUIL_K) || 10); } catch (e) { } return v > 0 && v < 120 ? v : 10; }
+function osrmMat(srcs, dsts) {
+  var P = srcs.concat(dsts), url = 'https://router.project-osrm.org/table/v1/driving/' + P.map(function (p) { return p.lo.toFixed(6) + ',' + p.la.toFixed(6); }).join(';') +
+    '?sources=' + srcs.map(function (x, i) { return i; }).join(';') + '&destinations=' + dsts.map(function (x, i) { return srcs.length + i; }).join(';') + '&annotations=duration';
+  return fetch(url).then(function (r) { if (!r.ok) throw new Error('OSRM ' + r.status); return r.json(); }).then(function (j) { if (j.code !== 'Ok') throw new Error(j.code); return j.durations.map(function (l) { return l.map(function (d) { return d == null ? Infinity : d / 60; }); }); });
+}
+function enMorceaux(srcs, dsts) { /* le serveur public limite le nombre de points par requête : 80 au plus */
+  var out = srcs.map(function () { return []; }), jobs = [], S = Math.max(1, Math.min(srcs.length, 20)), D = 80 - S;
+  for (var i = 0; i < srcs.length; i += S) for (var j = 0; j < dsts.length; j += D) jobs.push([i, j]);
+  return jobs.reduce(function (pr, jb) { return pr.then(function () { return osrmMat(srcs.slice(jb[0], jb[0] + S), dsts.slice(jb[1], jb[1] + D)).then(function (M) { M.forEach(function (l, a) { l.forEach(function (d, b) { out[jb[0] + a][jb[1] + b] = d; }); }); }); }); }, Promise.resolve()).then(function () { return out; });
+}
+var COUCHE = null;
+function couverture(pts, S) {
+  var box = document.getElementById('dcAna'); if (!box || !pts.length) return;
+  var T = seuil(), W = pts.reduce(function (s, p) { return s + p.w; }, 0), div = document.createElement('div');
+  div.id = 'dcCouv'; div.style.cssText = 'margin-top:12px;border-top:2px solid #1F3864;padding-top:10px';
+  div.innerHTML = '<h3>⏱️ Règle : chaque chantier à ' + T + ' min maximum d\'un point déchets</h3><label class="small">Temps max (min) <input id="dcSeuil" type="number" min="3" max="60" value="' + T + '" style="width:70px"></label> <button class="btn sm" id="dcSeuilOk">Recalculer</button><div id="dcCouvR" class="small" style="margin-top:8px">Calcul des temps de route adresse par adresse…</div>';
+  box.appendChild(div);
+  document.getElementById('dcSeuilOk').onclick = function () { try { localStorage.setItem(SEUIL_K, String(+document.getElementById('dcSeuil').value || 10)); } catch (e) { } page(); };
+  var R = document.getElementById('dcCouvR');
+  if (!S.geo) { R.innerHTML = '⚠️ Base vie de Bruay non localisée : calcul impossible.'; return; }
+  enMorceaux([S.geo], pts).then(function (M) {
+    var dB = M[0], ok = [], hors = [];
+    pts.forEach(function (p, i) { p.tB = dB[i]; (dB[i] <= T ? ok : hors).push(p); });
+    var wOk = ok.reduce(function (s, p) { return s + p.w; }, 0);
+    if (!hors.length) return fin([], ok, hors, wOk);
+    var cand = hors.slice().sort(function (a, b) { return b.w - a.w; }).slice(0, 60);   /* points candidats = les chantiers hors zone eux-mêmes (zones de recherche) */
+    return enMorceaux(cand, hors).then(function (C) {
+      var reste = hors.map(function (p, i) { return i; }), choix = [];
+      while (reste.length && choix.length < 5) {
+        var best = null;
+        cand.forEach(function (c, ci) { if (choix.some(function (x) { return x.ci === ci; })) return; var cov = reste.filter(function (i) { return C[ci][i] <= T; }), w = cov.reduce(function (s, i) { return s + hors[i].w; }, 0); if (!best || w > best.w) best = { ci: ci, c: c, cov: cov, w: w }; });
+        if (!best || !best.w) break; choix.push(best); reste = reste.filter(function (i) { return best.cov.indexOf(i) < 0; });
+      }
+      choix.forEach(function (x) { x.cov.forEach(function (i) { hors[i].par = x; hors[i].tP = C[x.ci][i]; }); });
+      fin(choix, ok, hors, wOk, reste.map(function (i) { return hors[i]; }), cand.length < hors.length);
+    });
+  }).catch(function (e) { R.innerHTML = '⚠️ Temps de route non disponibles (' + E(e.message) + ') : je ne remplace pas par une estimation. Réessaie avec du réseau.'; });
+  function fin(choix, ok, hors, wOk, nonCouv, tronque) {
+    nonCouv = nonCouv || [];
+    var wHors = W - wOk, h = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><div class="kpi" style="flex:1;min-width:120px;background:#e2f3e6"><div class="v" style="color:#1d7a35">' + wOk + '</div><div class="l">logts à ≤ ' + T + ' min de Bruay (' + Math.round(wOk / W * 100) + ' %)</div></div><div class="kpi" style="flex:1;min-width:120px;background:#fdecdc"><div class="v" style="color:#c0581b">' + wHors + '</div><div class="l">logts au-delà de ' + T + ' min</div></div><div class="kpi" style="flex:1;min-width:120px;background:#efe3f7"><div class="v" style="color:#7030A0">' + choix.length + '</div><div class="l">point(s) complémentaire(s) nécessaire(s)</div></div></div>';
+    if (!hors.length) h += '<b style="color:#1d7a35">✅ La base vie de Bruay suffit : tous les logements en travaux sont à ' + T + ' min ou moins.</b>';
+    else {
+      h += '<b>Points complémentaires proposés</b> (méthode : on retient d\'abord l\'emplacement qui ramène le plus de logements sous ' + T + ' min, puis le suivant…). Chaque point est l\'adresse d\'un chantier prise comme <b>centre de la zone de recherche</b>, pas une parcelle :';
+      h += '<table class="t small" style="margin-top:6px"><tr><th>#</th><th>Zone autour de</th><th>Logts ramenés sous ' + T + ' min</th><th>Temps depuis Bruay</th></tr>' + choix.map(function (x, k) { return '<tr><td><b>P' + (k + 1) + '</b></td><td>' + E(x.c.a + ', ' + x.c.v) + '</td><td>' + x.w + '</td><td>' + Math.round(x.c.tB) + ' min</td></tr>'; }).join('') + '</table>';
+      if (nonCouv.length) h += '<div style="color:#C00000;margin-top:6px">⚠️ ' + nonCouv.length + ' adresse(s) restent au-delà de ' + T + ' min même avec 5 points : ' + nonCouv.map(function (p) { return E(p.a + ', ' + p.v); }).join(' ; ') + '</div>';
+      if (tronque) h += '<div class="mut">Seuls les 60 chantiers les plus gros ont servi de points candidats.</div>';
+    }
+    h += '<details style="margin-top:8px"><summary>Détail adresse par adresse</summary><table class="t small"><tr><th>Adresse</th><th>Logts</th><th>Bruay</th><th>Point le plus proche</th></tr>' + pts.slice().sort(function (a, b) { return b.tB - a.tB; }).map(function (p) { var k = p.par ? choix.indexOf(p.par) + 1 : 0; return '<tr><td>' + E(p.a + ', ' + p.v) + '</td><td>' + p.w + '</td><td style="color:' + (p.tB <= T ? '#1d7a35' : '#c0581b') + '">' + (isFinite(p.tB) ? Math.round(p.tB) + ' min' : '?') + '</td><td>' + (p.tB <= T ? 'Bruay' : k ? 'P' + k + ' · ' + Math.round(p.tP) + ' min' : '<span style="color:#C00000">aucun</span>') + '</td></tr>'; }).join('') + '</table></details>';
+    h += '<div class="mut" style="margin-top:6px">Temps de route calculés par OSRM (OpenStreetMap), sans trafic ni restriction poids lourds : un camion benne mettra plus longtemps. Garde une marge (ex. viser 8 min) ou vérifie sur place aux heures de chantier.</div>';
+    R.innerHTML = h;
+    try { if (CARTE && window.L) { if (COUCHE) CARTE.removeLayer(COUCHE); COUCHE = window.L.layerGroup().addTo(CARTE);
+      pts.forEach(function (p) { var col = p.tB <= T ? '#1d7a35' : p.par ? '#7030A0' : '#C00000'; window.L.circleMarker([p.la, p.lo], { radius: 3, color: col, weight: 2, fill: false }).addTo(COUCHE); });
+      choix.forEach(function (x, k) { window.L.marker([x.c.la, x.c.lo], { icon: window.L.divIcon({ html: '<div style="background:#7030A0;color:#fff;font:800 11px system-ui;border-radius:10px;padding:2px 6px;border:2px solid #fff">P' + (k + 1) + '</div>', className: '', iconSize: [30, 18] }) }).bindTooltip('Zone de recherche P' + (k + 1) + ' : ' + x.w + ' logement(s) ramené(s) sous ' + T + ' min').addTo(COUCHE); });
+    } } catch (e) { }
+    var lg = document.querySelector('#dcMap + .small'); if (lg && !lg.dataset.cv) { lg.dataset.cv = 1; lg.insertAdjacentHTML('beforeend', '<span>contour <b style="color:#1d7a35">vert</b> ≤ ' + T + ' min de Bruay · <b style="color:#7030A0">violet</b> couvert par un point P · <b style="color:#C00000">rouge</b> non couvert</span>'); }
+  }
+}
+function analyser(pts, S) {
+  var box = document.getElementById('dcAna'); if (!box) return;
+  if (!pts.length) { box.innerHTML = '<h3>📊 Analyse et recommandation</h3><div class="small mut">Aucun logement en travaux localisé.</div>'; return; }
+  var W = pts.reduce(function (s, p) { return s + p.w; }, 0), parC = {};
+  pts.forEach(function (p) { var o = parC[p.v] = parC[p.v] || { v: p.v, w: 0, la: 0, lo: 0 }; o.w += p.w; o.la += p.la * p.w; o.lo += p.lo * p.w; });
+  var C = Object.keys(parC).map(function (k) { var o = parC[k]; return { v: o.v, w: o.w, la: o.la / o.w, lo: o.lo / o.w }; }).sort(function (a, b) { return b.w - a.w; });
+  var K = kmeans2(pts), h = '<h3>📊 Analyse et recommandation</h3>';
+  h += '<div style="overflow:auto"><table class="t small"><tr><th>Commune</th><th>Logts en travaux</th><th>Part</th><th>Bruay → commune<br>vol d\'oiseau</th><th>Route (indicatif)</th></tr>' + C.map(function (c, i) { return '<tr><td>' + E(c.v) + '</td><td>' + c.w + '</td><td>' + Math.round(c.w / W * 100) + ' %</td><td>' + (S.geo ? dist(S.geo, c).toFixed(1).replace('.', ',') + ' km' : '–') + '</td><td id="dcR' + i + '">' + (S.geo ? '…' : '–') + '</td></tr>'; }).join('') + '</table></div>';
+  if (!S.geo) h += '<div class="small" style="color:#c0581b;margin-top:6px">⚠️ Adresse du site de Bruay non saisie ou non localisée : la comparaison avec Bruay ne peut pas être calculée.</div>';
+  h += '<div id="dcReco" class="small" style="margin-top:10px;line-height:1.6"></div>';
+  box.innerHTML = h;
+  var reco = function (rt) {
+    var r = document.getElementById('dcReco'); if (!r) return;
+    var moyB = null, txt = [], cand = null, gainOk = false;
+    if (S.geo && rt) moyB = C.reduce(function (s, c, i) { return s + rt[i].min * c.w; }, 0) / W;
+    if (K && S.geo) { var far = K.c.map(function (c, i) { return { c: c, i: i, d: dist(S.geo, c), w: K.g[i].reduce(function (s, p) { return s + p.w; }, 0) }; }).sort(function (a, b) { return b.d - a.d; })[0];
+      if (far.w / W >= 0.2 && far.d >= 8) { cand = far; gainOk = true; } }
+    var flux = Object.keys(S.flux || {}).length;
+    txt.push('<b>Recommandation provisoire</b> (à confirmer par les vérifications ci-dessous) :');
+    if (!S.geo) txt.push('Impossible de trancher sans l\'adresse du site de Bruay. Saisis-la ci-dessus.');
+    else if (gainOk) txt.push('Garder <b>Bruay comme site principal</b> et <b>étudier un point de regroupement complémentaire</b> autour du groupe de chantiers le plus éloigné (centre ≈ ' + cand.c.la.toFixed(4) + ', ' + cand.c.lo.toFixed(4) + ', à ' + cand.d.toFixed(1).replace('.', ',') + ' km de Bruay à vol d\'oiseau, ' + Math.round(cand.w / W * 100) + ' % des logements en travaux). Ce n\'est qu\'une zone de recherche, pas une parcelle : foncier, urbanisme, ICPE et accès poids lourds sont à vérifier.');
+    else txt.push('Les logements en travaux sont assez groupés autour de Bruay : <b>conserver Bruay seul et optimiser son organisation</b> (tri par flux sur les chantiers, rotations planifiées par secteur, bennes pleines avant enlèvement).');
+    if (moyB != null) txt.push('Temps de route moyen pondéré Bruay → chantiers : <b>' + Math.round(moyB) + ' min</b> (OSRM, indicatif, sans trafic).');
+    if (S.geo && !flux) txt.push('⚠️ Flux acceptés par Bruay non renseignés : ne pas considérer qu\'il prend tous les déchets.');
+    if (!S.cap) txt.push('⚠️ Capacité de Bruay inconnue : à confirmer avant d\'y regrouper plus de volume.');
+    var opt = [['Bruay seul (actuel)', S.geo ? 'site existant, pas de démarche nouvelle' : '–', 'capacité et flux acceptés ' + (S.cap ? 'renseignés' : 'non confirmés'), 'adresse, flux, capacité, horaires'],
+      ['Bruay optimisé', 'pas de foncier à trouver ; gains par tri à la source et tournées', 'reste loin des chantiers éloignés', 'volumes par flux, fréquence des rotations'],
+      ['Bruay + point complémentaire', cand ? 'rapproche ' + Math.round(cand.w / W * 100) + ' % des logements en travaux' : 'peu utile vu la répartition actuelle', 'foncier, autorisation (ICPE selon volumes), surveillance, coût de location', 'parcelle, urbanisme, accès PL, voisinage'],
+      ['Autre zone unique', 'centrée sur le centre de gravité ✚', 'abandon de l\'existant, démarches complètes', 'tout reste à vérifier']];
+    r.innerHTML = txt.join('<br>') + '<div style="overflow:auto;margin-top:8px"><table class="t small"><tr><th>Option</th><th>Avantages</th><th>Limites</th><th>Infos manquantes</th></tr>' + opt.map(function (o) { return '<tr>' + o.map(function (x, i) { return i ? '<td>' + E(x) + '</td>' : '<td><b>' + E(x) + '</b></td>'; }).join('') + '</tr>'; }).join('') + '</table></div>';
+  };
+  couverture(pts, S);
+  if (!S.geo) return reco(null);
+  osrm(S.geo, C).then(function (rt) { rt.forEach(function (x, i) { var td = document.getElementById('dcR' + i); if (td) td.textContent = Math.round(x.min) + ' min · ' + x.km.toFixed(1).replace('.', ',') + ' km'; }); reco(rt); })
+    .catch(function () { C.forEach(function (c, i) { var td = document.getElementById('dcR' + i); if (td) td.textContent = 'non disponible'; }); reco(null); });
+}
+function fluxHtml(B) {
+  var L = [
+    ['Inertes', 'Gravats de GC, bouchements, briques', B.gc, 'Benne dédiée, pas de plâtre ni bois dedans', 'Plate-forme de recyclage d\'inertes ou ISDI (aucun déchet amianté accepté en ISDI)'],
+    ['Plâtre', 'Plafonds, trappes, doublages', B.plat, 'Benne ou big-bag fermé à l\'abri de la pluie ; toujours séparé', 'Filière de recyclage du plâtre (trier même en cas de dérogation)'],
+    ['Isolants', 'Soufflage, rampants, murs froids', B.iso, 'Big-bags fermés (volumineux, légers)', 'Point de reprise REP PMCB ou centre de tri : vérifier les laines acceptées'],
+    ['Bois', 'Portes, plinthes, détalonnage, plancher', B.bois, 'Benne bois (classe A / B à distinguer si possible)', 'Centre de tri / valorisation bois'],
+    ['Verre et menuiseries', 'Fenêtres et portes remplacées (MEXT, PE, porte BS)', B.men, 'Menuiseries entières sur racks ou benne dédiée ; mastics et joints à vérifier dans le diag avant dépose', 'Filière menuiseries / verre plat (REP PMCB) – à confirmer'],
+    ['Métaux', 'VMC, conduits, radiateurs, quincaillerie', B.vmc + B.rad, 'Benne ferraille', 'Ferrailleur / recycleur métaux'],
+    ['DEEE', 'Moteurs VMC, radiateurs électriques, lampes, piles', B.vmc + B.rad, 'Bac fermé à l\'abri, pas de broyage', 'Éco-organisme DEEE / point de collecte agréé'],
+    ['Dangereux (hors amiante)', 'Peintures, colles, mastics, emballages souillés', null, 'Bacs étanches étiquetés sur rétention ; Trackdéchets (BSDD)', 'Installation autorisée pour déchets dangereux'],
+    ['Amiante', B.am ? B.am + ' logement(s) en travaux avec amiante signalée au diag' : 'Aucun signalé sur les logements en travaux (à revérifier à chaque diag)', B.am, 'Jamais mélangé : double emballage étanche, étiquetage « amiante », zone séparée, BSDA sur Trackdéchets, certificat d\'acceptation préalable', 'ISDD ou vitrification ; ISDND seulement pour certains déchets d\'amiante lié – à confirmer avec l\'exutoire'],
+    ['Papier / carton, plastiques', 'Emballages des fournitures', null, 'Bennes ou sacs séparés (tri 7 flux)', 'Centre de tri']];
+  return '<div class="card"><h3>♻️ Flux de déchets à prévoir (d\'après les travaux des logements en travaux)</h3><div style="overflow:auto"><table class="t small"><tr><th>Flux</th><th>Origine</th><th>Logts concernés</th><th>Tri / stockage</th><th>Filière à vérifier</th></tr>' +
+    L.map(function (x) { return '<tr><td><b>' + E(x[0]) + '</b></td><td>' + E(x[1]) + '</td><td>' + (x[2] == null ? '<span class="mut">non suivi dans les données</span>' : x[2]) + '</td><td>' + E(x[3]) + '</td><td>' + E(x[4]) + '</td></tr>'; }).join('') + '</table></div>' +
+    '<div class="small mut">Volumes en m³ / tonnes : non disponibles dans les données (aucune estimation inventée). Compte = logements en travaux dont la VTE ou le planning prévoit ce type de travaux.</div></div>';
+}
+function sourcesHtml() {
+  var S = [['Obligations confirmées', [['Tri à la source « 7 flux » des déchets de chantier (papier/carton, métal, plastique, verre, bois, fraction minérale, plâtre ; textile en plus depuis 2025) – décret n° 2021-950, art. D.543-278 et s. du Code de l\'environnement ; exemptions (moins de 40 m² de stockage disponible ou moins de 10 m³ de déchets sur tout le chantier), le plâtre restant toujours séparé', 'https://aida.ineris.fr/reglementation/decret-ndeg-2021-950-160721-relatif-tri-dechets-papier-metal-plastique-verre'],
+      ['Traçabilité obligatoire des déchets dangereux et de l\'amiante sur Trackdéchets (BSDD, BSDA)', 'https://entreprendre.service-public.gouv.fr/vosdroits/R66705'],
+      ['Déchets amiantés : double emballage étanche étiqueté « amiante », transport ADR, certificat d\'acceptation préalable de l\'installation, aucun dépôt en ISDI', 'https://www.inrs.fr/metiers/environnement/filieres-dechets/dechet-amiante.html']]],
+    ['Points à valider avec les autorités / opérateurs', [['Un site de transit, regroupement ou tri de déchets venant de plusieurs chantiers peut relever des ICPE (rubriques 2716, 2517 pour les inertes, 2718 dès le premier kilo de déchets dangereux dont l\'amiante) : régime à vérifier avec la DREAL selon les volumes', 'https://aida.ineris.fr/reglementation/2716-transit-regroupement-tri-preparation-vue-reutilisation-dechets-non-dangereux'],
+      ['Reprise sans frais des déchets triés (REP Bâtiment / PMCB) : filière en refondation en 2026, conditions à vérifier au moment de la décision', 'https://www.ffbatiment.fr/gestion-entreprise/organiser-mon-chantier/dechets-de-chantier-bonnes-pratiques-environnementales/dossier/reprise-gratuite-des-dechets-de-chantier-modalites-et-conditions']]],
+    ['Bonnes pratiques', [['Benne plâtre et benne inertes séparées ; big-bags pour isolants ; zone amiante fermée, signalée et éloignée des autres déchets ; enlèvement quand la benne est pleine ; tournées par secteur', '']]]];
+  return '<div class="card"><h3>⚖️ Règles et vérifications</h3>' + S.map(function (g) { return '<b>' + E(g[0]) + '</b><ul class="small" style="margin:4px 0 10px 18px;padding:0;line-height:1.5">' + g[1].map(function (x) { return '<li>' + E(x[0]) + (x[1] ? ' – <a href="' + E(x[1]) + '" target="_blank" rel="noopener">source</a>' : '') + '</li>'; }).join('') + '</ul>'; }).join('') +
+    '<b>Avant toute décision</b><ul class="small" style="margin:4px 0 0 18px;padding:0;line-height:1.5"><li>Adresse, rôle, flux acceptés, capacité et autorisations réelles du site de Bruay.</li><li>Volumes par flux (bons d\'enlèvement des derniers mois).</li><li>Accès poids lourds et manœuvre des camions bennes au site et sur la zone candidate ; voisinage (bruit, horaires).</li><li>Exutoires autorisés les plus proches pour chaque flux (plâtre, inertes, amiante).</li><li>Régime ICPE et urbanisme de toute zone de regroupement (DREAL, mairie).</li><li>Temps de route réels aux heures de travail (les temps OSRM sont sans trafic).</li></ul></div>';
+}
+(window.EVX_READY || Promise.resolve()).then(function () {
+  (function reg() { if (typeof routes === 'undefined') return setTimeout(reg, 300); routes.dechetsv1 = page; if (/^#\/dechetsv1/.test(location.hash) && typeof render === 'function') render(); })();
+  try { if (window.ACTIONS && ACTIONS.unshift) ACTIONS.unshift(['🗺️ Carte chantiers & déchets', '#/dechets', '🗺️']); } catch (e) { }
+  (function grp() { var O = window.EvoludOptions; if (!O || !O.GROUPES) return setTimeout(grp, 500); if (O.GROUPES.__dc) return; O.GROUPES.__dc = 1;
+    var g = O.GROUPES.filter(function (x) { return /Pilotage/.test(x[0]); })[0] || O.GROUPES[0]; g[1].unshift(['#/dechets', '🗺️', 'Carte chantiers & déchets', 'logements en travaux, site de Bruay, flux']); })();
+});
+window.EvoludDechets = { adresses: adresses, statut: statut, besoins: besoins, GEO: function () { return GEO; } };
+})();
+
+
+
+/* Évolud – v6.50 · 🛰️ Carte vivante des chantiers & bases déchets (v2.0) · fait par Saïd OUFQIR
+ * Demande de Saïd (04/12) : « tout intégré à l'appli, ça doit fluctuer en fonction de l'avancement du chantier, des VTE et des VTS,
+ * magnifique » ; tous les logements Évolud ; base déchets de Bruay + une base complémentaire placée stratégiquement à 10–15 min.
+ * Écran #/dechets (remplace la v1, gardée en #/dechetsv1 pour la fiche du site de Bruay, les flux et les règles).
+ * Données VIVANTES à chaque ouverture : statut de chaque logement recalculé (annulé, VTS faite, VTS programmée, en travaux,
+ *   bloquant, attente diag, VTE à faire) depuis Gamma + VTE Évolud + planning Excel ; montant = bon de commande Gamma
+ *   sinon commande validée ; amiante = diag. Adresses localisées par l'IGN (Géoplateforme, repli BAN), une fois, gardées
+ *   (localStorage + params partagés geoC*). Temps de route : OSRM. Rien n'est inventé : adresse douteuse = non placée et listée.
+ * Base complémentaire : Bruay conservée ; maillage de la zone puis affinage ; chaque logement va à la base la plus proche
+ *   par la route ; critère = le plus de logements ≤ seuil, puis temps max, puis temps moyen. Calcul sur les logements qui
+ *   produiront encore des déchets (VTS faite exclue par défaut) → la position bouge avec l'avancement.
+ */
+(function () {
+'use strict';
+if (window.__evCarte2) return; window.__evCarte2 = 1;
+var PRE = {"151 rue de colombie|bruay-la-buissière": [50.472107, 2.547278, ""], "46 rue franchet d'esperey|houdain": [50.460947, 2.546431, ""], "92 rue franchet d'esperey|houdain": [50.462906, 2.548833, ""], "64 rue du maréchal lyautey|houdain": [50.464842, 2.555023, ""], "23 rue du soudan|bruay-la-buissière": [50.470675, 2.558653, ""], "85 rue de kita|bruay-la-buissière": [50.472357, 2.5619, ""], "69 rue du général castelnau|houdain": [50.457122, 2.54851, ""], "172 rue du chili|bruay-la-buissière": [50.472223, 2.549017, ""], "98 rue de colombie|bruay-la-buissière": [50.47236, 2.546631, ""], "48 rue franchet d'esperey|houdain": [50.460983, 2.546472, ""], "69 rue franchet d'esperey|houdain": [50.461554, 2.547041, ""], "54 rue de colombie|bruay-la-buissière": [50.472632, 2.54616, ""], "12 rue franchet d'esperey|houdain": [50.459108, 2.54526, ""], "54 rue franchet d'esperey|houdain": [50.461367, 2.546944, ""], "282 rue kléber carpentier|bruay-la-buissière": [50.473248, 2.559892, ""], "19 rue du brésil|bruay-la-buissière": [50.472535, 2.549943, ""], "223 rue du brésil|bruay-la-buissière": [50.471346, 2.551676, ""], "22 rue du général galliéni|houdain": [50.46081, 2.552992, "interprété : Rue du Maréchal Gallieni"], "52 rue de panama|bruay-la-buissière": [50.473684, 2.547199, ""], "70 rue du chili|bruay-la-buissière": [50.472904, 2.549916, ""], "20 rue franchet d'esperey|houdain": [50.459355, 2.545319, ""], "247 rue du sénégal|bruay-la-buissière": [50.470867, 2.558275, ""], "6 rue du général de mitry|houdain": [50.456647, 2.549771, ""], "11 rue de pau|houdain": [50.458657, 2.548504, "interprété : Rue du Général Pau"], "43 rue franchet d'esperey|houdain": [50.46068, 2.545956, ""], "291 rue kléber carpentier|bruay-la-buissière": [50.47326, 2.560096, ""], "90 rue du sénégal|bruay-la-buissière": [50.471654, 2.556464, ""], "57 rue du général castelnau|houdain": [50.45746, 2.548266, ""], "245 rue du brésil|bruay-la-buissière": [50.471212, 2.551916, ""], "60 rue du soudan|bruay-la-buissière": [50.470389, 2.559003, ""], "49a rue du général de mitry|houdain": [50.458888, 2.552287, "position = rue (numéro 49A non trouvé)"], "73 rue de kita|bruay-la-buissière": [50.472431, 2.561754, ""], "318 rue de colombie|bruay-la-buissière": [50.471052, 2.548889, ""], "53 rue du sénégal|bruay-la-buissière": [50.471939, 2.556118, ""], "12 rue du mississipi|bruay-la-buissière": [50.473281, 2.551597, ""], "34 rue du mississipi|bruay-la-buissière": [50.473463, 2.551765, ""], "77 rue de l'uruguay|bruay-la-buissière": [50.474094, 2.551268, ""], "35 rue du maréchal fayolle|houdain": [50.45878, 2.550109, ""], "6 rue de kita|bruay-la-buissière": [50.47273, 2.560939, ""], "175 rue du brésil|bruay-la-buissière": [50.471617, 2.551194, ""], "210 rue de dakar|bruay-la-buissière": [50.472598, 2.558991, ""], "51 rue de mauritanie|bruay-la-buissière": [50.471191, 2.559822, ""], "181 rue du sénégal|bruay-la-buissière": [50.471247, 2.557503, ""], "76 rue du maréchal lyautey|houdain": [50.464608, 2.555479, ""], "295 rue des etats unis|bruay-la-buissière": [50.471918, 2.554116, ""], "48 rue de kita|bruay-la-buissière": [50.472504, 2.561381, ""], "221 rue de l'argentine|bruay-la-buissière": [50.470629, 2.551069, ""], "8 rue du soudan|bruay-la-buissière": [50.470688, 2.558398, ""], "41 rue du sénégal|bruay-la-buissière": [50.471989, 2.556017, ""], "33 rue de kita|bruay-la-buissière": [50.472652, 2.561314, ""], "40 franchet d'esperey|houdain": [50.460558, 2.545946, ""]};
+var BASE0 = { la: 50.474372, lo: 2.548136, lab: '76 Rue du Canada 62700 Bruay-la-Buissière' };
+var CP = { 'bruay': '62700', 'houdain': '62150', 'marles': '62540', 'divion': '62460', 'noeux': '62290', 'nœux': '62290', 'hersin': '62530', 'annequin': '62149', 'vermelles': '62980', 'douvrin': '62138', 'mazingarbe': '62670' };
+var ST = [['tr', 'En travaux', '#ff3b3b'], ['vtp', 'VTS programmée', '#4cc9f0'], ['att', 'VTE faite – attente diag / analyse', '#ffb35c'], ['blq', 'Bloquant locataire', '#c77dff'], ['av', 'VTE à faire', '#6f7f9c'], ['vts', 'VTS faite (terminé)', '#3ddc7a']];
+var COL = {}; ST.forEach(function (s) { COL[s[0]] = s[2]; });
+var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var nz = function (s) { return String(s || '').toLowerCase().replace(/œ/g, 'oe').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); };
+var eur = function (v) { return Math.round(+v || 0).toLocaleString('fr-FR') + ' €'; };
+var auj = function () { try { return today(); } catch (e) { return new Date().toISOString().slice(0, 10); } };
+var fr = function (d) { return d ? String(d).slice(0, 10).split('-').reverse().join('/') : ''; };
+var lg = function (ug) { try { return log(ug) || {}; } catch (e) { return {}; } };
+var num = function (v) { if (v === '' || v == null) return null; var n = +String(v).replace(/[\s€]/g, '').replace(',', '.'); return isNaN(n) ? null : n; };
+var cpOf = function (v) { var n = nz(v).split(' ')[0]; return CP[n] || ''; };
+var commune = function (v) { var n = nz(v); if (/^bruay/.test(n)) return 'Bruay-la-Buissière'; if (/^marles/.test(n)) return 'Marles-les-Mines'; if (/^noeux/.test(n)) return 'Nœux-les-Mines'; if (/^hersin/.test(n)) return 'Hersin-Coupigny'; return String(v || '').trim(); };
+/* ---------- géocodage (cache local + partagé) ---------- */
+var KC = 'evolud_geo_carte_v2', GEO = {};
+try { GEO = JSON.parse(localStorage.getItem(KC) || '{}') || {}; } catch (e) { GEO = {}; }
+Object.keys(PRE).forEach(function (k) { if (!GEO[k]) GEO[k] = { la: PRE[k][0], lo: PRE[k][1], n: PRE[k][2] || '' }; });
+function geoPartage() { try { var m = DB.params.geoCMeta; m = m && !m.deleted && m.v; if (!m || !m.n) return; var s = ''; for (var i = 1; i <= m.n; i++) { var p = DB.params['geoC' + i]; if (!p || p.deleted || typeof p.v !== 'string') return; s += p.v; } var o = JSON.parse(s); Object.keys(o).forEach(function (k) { if (!GEO[k] || (GEO[k].ko && o[k].la)) GEO[k] = o[k]; }); } catch (e) { } }
+function geoSave(partage) { try { localStorage.setItem(KC, JSON.stringify(GEO)); } catch (e) { } if (!partage) return; try { var s = JSON.stringify(GEO), n = 0; for (var i = 0; i < s.length; i += 28000) { n++; upsert('params', { id: 'geoC' + n, v: s.slice(i, i + 28000) }); } upsert('params', { id: 'geoCMeta', v: { n: n, le: Date.now(), nb: Object.keys(GEO).length } }); } catch (e) { } }
+var keyOf = function (l) { return (l.a + '|' + l.v).toLowerCase(); };
+function accepte(l, j) {
+  var f = j && j.features && j.features[0]; if (!f) return { ko: 'introuvable' };
+  var p = f.properties || {}, c = f.geometry.coordinates, cp = cpOf(l.v);
+  if (p.score < 0.5) return { ko: 'score ' + Math.round(p.score * 100) + ' % : ' + p.label };
+  if (cp && p.postcode && p.postcode !== cp) return { ko: 'autre commune : ' + p.label };
+  return { la: +c[1].toFixed(6), lo: +c[0].toFixed(6), n: p.type === 'street' ? 'position = rue (numéro non trouvé)' : (p.score < 0.7 ? 'trouvé : ' + p.label : '') };
+}
+function geocode(l) {
+  var a = l.a.replace(/^(\d+\s*[A-Za-z]?)\s+(?!rue|r\.|avenue|av\b|place|chemin|impasse|all|cit|bd|boulevard|route|sentier|square|r[ée]sid)/i, '$1 Rue ');
+  var q = encodeURIComponent(a + ' ' + cpOf(l.v) + ' ' + l.v), U = ['https://data.geopf.fr/geocodage/search?limit=1&q=', 'https://api-adresse.data.gouv.fr/search/?limit=1&q='];
+  var essai = function (i) { if (i >= U.length) return Promise.reject(new Error('réseau')); return fetch(U[i] + q).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (j) { return accepte(l, j); }).catch(function () { return essai(i + 1); }); };
+  return essai(0);
+}
+/* ---------- données vivantes ---------- */
+function dateVTE(ug, l, s) { try { var v = vteOf(ug); if (v && v.date && !v.deleted) return String(v.date).slice(0, 10); } catch (e) { } if (l.vte) return String(l.vte).slice(0, 10); if (s.vte) return s.vte; try { var X = typeof XLD !== 'undefined' ? XLD : window.EVO_XLD; var n = X && X.N && X.N[ug]; if (n && n[0]) return String(n[0]).slice(0, 10); } catch (e) { } return ''; }
+function etat(ug, l, s, vte) {
+  var g = (window.GAMMA || {})[ug] || {}, td = auj(), X = typeof XLD !== 'undefined' ? XLD : (window.EVO_XLD || {});
+  if ((X.A || []).indexOf(ug) >= 0) return 'ann';
+  var st = String(((X.D || {})[ug] || [])[0] || s.st || '');
+  if (/^annul/i.test(st)) return 'ann';
+  var vts = (g.vts || []).filter(Boolean).sort();
+  if (vts.some(function (d) { return d <= td; }) || /VTS r[ée]alis/i.test(st)) return 'vts';
+  if (vts.some(function (d) { return d > td; }) || /VTS programm/i.test(st)) return 'vtp';
+  var tr = false; try { tr = window.EvoludDechets && EvoludDechets.statut(ug).t; } catch (e) { }
+  if (tr || /travaux en cours/i.test(st)) return 'tr';
+  if (/bloquant/i.test(st) || l.bq) return 'blq';
+  if (vte && vte <= td) return 'att';
+  return 'av';
+}
+function donnees() {
+  try { if (window.mergeExtra) mergeExtra(); } catch (e) { }
+  var U = {}, M = (window.EVOLUD_MT && EVOLUD_MT.ug) || {};
+  (SEED.logements || []).forEach(function (s) { U[String(s.ug)] = 1; });
+  Object.keys(window.GAMMA || {}).forEach(function (u) { if (/^\d{5,7}$/.test(u) && (typeof SEEDMAP === 'undefined' || SEEDMAP[u])) U[u] = 1; });
+  var L = [];
+  Object.keys(U).forEach(function (ug) {
+    var l = lg(ug), s = (typeof SEEDMAP !== 'undefined' && SEEDMAP[ug]) || {}, a = String(l.a || s.a || '').trim(); if (!a) return;
+    var vte = dateVTE(ug, l, s), st = etat(ug, l, s, vte); if (st === 'ann') return;
+    var pr = Object.assign({}, s.pr || {}); try { var v = vteOf(ug); if (v && v.prest) Object.keys(v.prest).forEach(function (k) { pr[k] = v.prest[k]; }); } catch (e) { }
+    var prs = Object.keys(pr).filter(function (k) { return pr[k] && !/annul|^non$/.test(pr[k]); });
+    var r = null; try { r = window.EvoludDiag ? EvoludDiag.resOf(ug) : l.dga; } catch (e) { }
+    var am = (r && r.am === 'OUI') ? 'amiante au diag' : String((s.dg && s.dg.am) || '').trim();
+    var m = num((l.bdc || {}).tot); if (m === null) m = num((M[ug] || {}).m);
+    var g = (window.GAMMA || {})[ug] || {}, vts = (g.vts || []).filter(Boolean).sort()[0] || s.vts || '';
+    L.push({ ug: ug, a: a, v: commune(l.v || s.v), s: st, p: String(s.p || l.p || ''), vte: vte, vts: vts, pr: prs, am: am, m: m || 0 });
+  });
+  return L;
+}
+/* ---------- écran ---------- */
+var CARTE = null, G = { L: [], T: {}, curD: null, opt: null, heat: null };
+function chargerLeaflet() {
+  var js = function (src) { return new Promise(function (ok, ko) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { ko(new Error(src)); }; document.head.appendChild(s); }); };
+  if (window.L && L.map) return (L.heatLayer ? Promise.resolve() : js('https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js').catch(function () { }));
+  var c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(c);
+  return js('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js').then(function () { return js('https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js').catch(function () { }); });
+}
+var CSS = '#dcx{--bg:#0b1426;--pn:#14223f;--mu:#8fa2c4;color:#e8edf6;background:var(--bg);border-radius:16px;overflow:hidden;margin:-4px 0 10px}' +
+ '#dcx .hd{padding:14px 16px;background:linear-gradient(135deg,#0b1426,#1F3864)}#dcx h1{font-size:19px;margin:0}#dcx .sub{font-size:12px;color:var(--mu);margin-top:2px}' +
+ '#dcx .kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:6px;margin-top:10px}#dcx .k{background:#ffffff10;border-radius:10px;padding:8px}#dcx .k b{display:block;font-size:19px}#dcx .k span{font-size:10.5px;color:var(--mu)}' +
+ '#dcx .lay{display:grid;grid-template-columns:320px 1fr}#dcx .sd{padding:12px 14px;max-height:72vh;overflow:auto;border-right:1px solid #1c2d52}#dcx #dcM{height:72vh;background:var(--bg)}' +
+ '@media(max-width:900px){#dcx .lay{grid-template-columns:1fr}#dcx #dcM{height:62vh;order:-1}#dcx .sd{max-height:none;border:0}}' +
+ '#dcx h2{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--mu);margin:14px 0 6px}#dcx .st{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:7px;cursor:pointer;font-size:13px}#dcx .st:hover,#dcx .rw:hover{background:var(--pn)}#dcx .st b{margin-left:auto}' +
+ '#dcx .dot{width:12px;height:12px;border-radius:50%;flex:none;display:inline-block}#dcx .tg{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:13px}#dcx input[type=checkbox]{accent-color:#5b8def}' +
+ '#dcx .rw{display:flex;justify-content:space-between;gap:6px;padding:5px 6px;border-radius:7px;cursor:pointer;font-size:12.5px}#dcx .bar{height:5px;border-radius:3px;margin-top:3px;display:flex;overflow:hidden;background:#1c2d52}' +
+ '#dcx button{background:#5b8def;color:#fff;border:0;border-radius:8px;padding:7px 12px;font-weight:700}#dcx .gold{background:#ffd60a;color:#0b1426}#dcx .nt{font-size:11px;color:var(--mu);line-height:1.5}#dcx .pg{height:5px;background:#1c2d52;border-radius:3px;overflow:hidden;margin-top:6px}#dcx .pg div{height:100%;width:0;background:linear-gradient(90deg,#5b8def,#3ddc7a)}' +
+ '#dcx .res td{padding:3px 6px;border-bottom:1px solid #1c2d52;font-size:12px}#dcx a{color:#9cc1ff}' +
+ '.dcNuit{filter:invert(1) hue-rotate(185deg) brightness(.75) contrast(1.15) saturate(.5)}' +
+ '@keyframes dcFlow{to{stroke-dashoffset:-40}}.dcFlow{stroke-dasharray:6 8;animation:dcFlow 1.4s linear infinite}' +
+ '@keyframes dcGlow{0%,100%{box-shadow:0 0 0 3px #1d7a35,0 0 12px 4px #1d7a3599}50%{box-shadow:0 0 0 3px #1d7a35,0 0 30px 14px #3ddc7aaa}}' +
+ '.dcBase{background:#1d7a35;color:#fff;border:3px solid #fff;border-radius:8px;font:800 11px system-ui;padding:4px 7px;white-space:nowrap;animation:dcGlow 2.4s infinite}' +
+ '.dcStar{background:#ffd60a;color:#0b1426;border:3px solid #fff;border-radius:10px;font:900 11px system-ui;padding:4px 8px;white-space:nowrap;box-shadow:0 0 22px 8px #ffd60a88}' +
+ '@keyframes dcPul{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.9);opacity:0}}.dcDo{position:relative}.dcDo .rg{position:absolute;inset:0;border-radius:50%;border:3px solid #ff3b3b;animation:dcPul 2s ease-out infinite}';
+function base() { try { var p = DB.params.siteDechets; var g = p && !p.deleted && p.v && p.v.geo; if (g && g.la) return { la: g.la, lo: g.lo, lab: g.lab || BASE0.lab }; } catch (e) { } return BASE0; }
+function page() {
+  try { if (!(typeof can === 'function' && can('conducteur', 'chef', 'direction'))) return go('#/home'); } catch (e) { }
+  try { title('🛰️ Carte vivante des chantiers'); } catch (e) { }
+  geoPartage();
+  G.L = donnees(); G.T = {}; G.curD = null; G.opt = null;
+  var app = document.getElementById('app'); if (!app) return;
+  if (!document.getElementById('dcxCss')) { var st = document.createElement('style'); st.id = 'dcxCss'; st.textContent = CSS; document.head.appendChild(st); }
+  var d0 = G.L.map(function (l) { return l.vte; }).filter(Boolean).sort()[0] || auj();
+  app.innerHTML = '<div id="dcx"><div class="hd"><h1>🛰️ Chantiers & bases déchets — en direct</h1><div class="sub">Tous les logements Évolud · statuts recalculés à l\'ouverture (Gamma, VTE, VTS, planning) · ' + fr(auj()) + '</div>' +
+    '<div class="kp"><div class="k"><b id="dkN"></b><span>logements affichés</span></div><div class="k"><b id="dkT" style="color:#ff6b6b"></b><span>en travaux</span></div><div class="k"><b id="dkV" style="color:#3ddc7a"></b><span>VTS faites</span></div><div class="k"><b id="dk10" style="color:#ffd60a">…</b><span>à ≤ <span class="dtv">10</span> min d\'une base</span></div><div class="k"><b id="dkM" style="color:#ffb35c"></b><span>commandes</span></div><div class="k"><b id="dkX"></b><span>non localisés</span></div></div>' +
+    '<div class="nt" id="dgs" style="margin-top:8px"></div><div class="pg"><div id="dpg"></div></div></div>' +
+    '<div class="lay"><div class="sd">' +
+    '<h2>★ Base déchets complémentaire</h2><div class="tg">Temps max <input id="dSe" type="range" min="5" max="20" value="10" style="flex:1"><b><span class="dtv">10</span> min</b></div>' +
+    '<button class="gold" id="dOpt">★ Recalculer</button> <span class="nt">sur les logements cochés ci-dessous</span><div id="dOR" class="nt" style="color:#cbd6ea;margin-top:6px">Calcul automatique après la localisation.</div>' +
+    '<h2>Statuts</h2><div id="dSt"></div><h2>Programme</h2><div id="dPg"></div>' +
+    '<h2>Affichage</h2><label class="tg"><input type="checkbox" id="dH" checked>Densité des travaux (chaleur)</label><label class="tg"><input type="checkbox" id="dR" checked>Flux logements → base la plus proche</label>' +
+    '<h2>Film du chantier (date de VTE)</h2><div style="display:flex;gap:8px;align-items:center"><button id="dPl">▶ Lecture</button><span id="dTd" style="color:#ffb35c;font-weight:700">aujourd\'hui</span></div><input type="range" id="dTl" min="0" max="100" value="100" style="width:100%;accent-color:#ffb35c">' +
+    '<h2>Rues (clic = zoom)</h2><div id="dRu"></div><h2>Non localisés</h2><div id="dNl" class="nt"></div>' +
+    '<div class="nt" style="margin-top:12px">Cercles : taille = nombre de logements, couleurs = statuts, pulsation = chantiers en travaux. Temps de route OSRM sans trafic ni contrainte poids lourds. L\'étoile est le centre d\'une zone de recherche (~800 m), pas une parcelle. <a href="#/dechetsv1">Fiche du site de Bruay, flux de déchets et règles →</a></div>' +
+    '</div><div id="dcM"></div></div></div>';
+  var P = {}; G.L.forEach(function (l) { if (l.p) P[l.p] = 1; });
+  document.getElementById('dSt').innerHTML = ST.map(function (s) { return '<label class="st"><input type="checkbox" class="dSf" value="' + s[0] + '"' + (s[0] === 'vts' ? '' : ' checked') + '><span class="dot" style="background:' + s[2] + '"></span>' + E(s[1]) + '<b id="dc_' + s[0] + '"></b></label>'; }).join('');
+  document.getElementById('dPg').innerHTML = Object.keys(P).sort().map(function (p) { return '<label class="tg"><input type="checkbox" class="dPf" value="' + p + '" checked>Programme ' + E(p) + '</label>'; }).join('');
+  var W0 = Date.parse(d0), W1 = Date.parse(auj());
+  chargerLeaflet().then(function () { carte(W0, W1); }).catch(function () { document.getElementById('dcM').innerHTML = '<div style="padding:20px" class="nt">Fond de carte indisponible (réseau ou blocage du site unpkg.com). Les chiffres restent valables.</div>'; });
+}
+function carte(W0, W1) {
+  var el = document.getElementById('dcM'); if (!el) return;
+  if (CARTE) { try { CARTE.remove(); } catch (e) { } CARTE = null; }
+  var LL = window.L, B = base(), $ = function (i) { return document.getElementById(i); };
+  CARTE = LL.map(el, { zoomControl: true }).setView([B.la, B.lo], 12);
+  var IGN = function (l) { return 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=' + l + '&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT='; };
+  var F = { 'Nuit (plan IGN)': LL.tileLayer(IGN('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2') + 'image/png', { maxZoom: 19, attribution: '© IGN', className: 'dcNuit' }), 'Plan IGN': LL.tileLayer(IGN('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2') + 'image/png', { maxZoom: 19, attribution: '© IGN' }), 'Photo aérienne IGN': LL.tileLayer(IGN('ORTHOIMAGERY.ORTHOPHOTOS') + 'image/jpeg', { maxZoom: 19, attribution: '© IGN' }) };
+  F['Nuit (plan IGN)'].addTo(CARTE); LL.control.layers(F, null, { position: 'topright' }).addTo(CARTE); LL.control.scale({ imperial: false }).addTo(CARTE);
+  var gC = LL.layerGroup().addTo(CARTE), gR = LL.layerGroup().addTo(CARTE), gO = LL.layerGroup().addTo(CARTE);
+  LL.marker([B.la, B.lo], { zIndexOffset: 2000, icon: LL.divIcon({ className: '', html: '<div class="dcBase">♻ BASE BRUAY</div>', iconSize: [0, 0], iconAnchor: [50, 14] }) }).addTo(CARTE).bindTooltip('<b>Base vie / déchets existante</b><br>' + E(B.lab));
+  var seuil = function () { return +$('dSe').value; };
+  var sel = function () {
+    var S = [].map.call(document.querySelectorAll('.dSf:checked'), function (x) { return x.value; }), P = [].map.call(document.querySelectorAll('.dPf:checked'), function (x) { return x.value; });
+    return G.L.filter(function (l) { return S.indexOf(l.s) >= 0 && (!l.p || P.indexOf(l.p) >= 0) && (!G.curD || (l.vte && Date.parse(l.vte) <= G.curD)); });
+  };
+  var gp = function (l) { var g = GEO[keyOf(l)]; return g && g.la ? g : null; };
+  function donut(ls, r) {
+    var n = ls.length, c = {}, a = 0, segs = '', R = r - 4, C = 2 * Math.PI * R; ls.forEach(function (l) { c[l.s] = (c[l.s] || 0) + 1; });
+    ST.forEach(function (s) { var k = c[s[0]]; if (!k) return; var f = k / n; segs += '<circle r="' + R + '" cx="' + r + '" cy="' + r + '" fill="none" stroke="' + s[2] + '" stroke-width="8" stroke-dasharray="' + (f * C) + ' ' + C + '" stroke-dashoffset="' + (-a * C) + '" transform="rotate(-90 ' + r + ' ' + r + ')"/>'; a += f; });
+    return '<div class="dcDo" style="width:' + 2 * r + 'px;height:' + 2 * r + 'px">' + (c.tr ? '<div class="rg"></div>' : '') + '<svg width="' + 2 * r + '" height="' + 2 * r + '"><circle r="' + (R - 4) + '" cx="' + r + '" cy="' + r + '" fill="#0b1426" fill-opacity=".85"/>' + segs + '<text x="' + r + '" y="' + (r + 4) + '" text-anchor="middle" font-size="' + Math.max(10, Math.min(15, r / 2)) + '" font-weight="800" fill="#fff">' + n + '</text></svg></div>';
+  }
+  function tip(l) { var t = G.T[l.ug], g = gp(l); return '<b>' + E(l.a + ', ' + l.v) + '</b><br>UG ' + E(l.ug) + (l.p ? ' · programme ' + E(l.p) : '') + '<br><span style="color:' + COL[l.s] + '">●</span> ' + E(ST.filter(function (s) { return s[0] === l.s; })[0][1]) + (l.vte ? '<br>VTE ' + fr(l.vte) : '') + (l.vts ? ' · VTS ' + fr(l.vts) : '') + (l.pr.length ? '<br>' + E(l.pr.join(', ')) : '') + (l.am ? '<br>☢️ <b style="color:#ff6b6b">' + E(l.am) + '</b>' : '') + (l.m ? '<br>Commande : <b>' + eur(l.m) + '</b>' : '') + (t ? '<br>Route vers la base la plus proche : <b>' + Math.round(t) + ' min</b>' : '') + (g && g.n ? '<br><i>' + E(g.n) + '</i>' : ''); }
+  function draw() {
+    if (!$('dcM')) return;
+    gC.clearLayers(); gR.clearLayers(); if (G.heat) { CARTE.removeLayer(G.heat); G.heat = null; }
+    var S = sel(), Gs = S.filter(gp), z = CARTE.getZoom(), px = z >= 18 ? 1 : z >= 16 ? 26 : z >= 14 ? 40 : 56, cell = {};
+    Gs.forEach(function (l) { var g = gp(l), p = CARTE.latLngToLayerPoint([g.la, g.lo]), k = Math.floor(p.x / px) + ':' + Math.floor(p.y / px); (cell[k] = cell[k] || []).push(l); });
+    Object.keys(cell).forEach(function (k) {
+      var ls = cell[k], n = ls.length, la = 0, lo = 0, c = {}; ls.forEach(function (l) { var g = gp(l); la += g.la; lo += g.lo; c[l.s] = (c[l.s] || 0) + 1; }); la /= n; lo /= n;
+      var r = Math.round(Math.min(44, 11 + 6 * Math.sqrt(n)));
+      var m = LL.marker([la, lo], { icon: LL.divIcon({ className: '', html: donut(ls, r), iconSize: [2 * r, 2 * r], iconAnchor: [r, r] }), zIndexOffset: (c.tr || 0) * 10 }).addTo(gC);
+      m.bindTooltip(n === 1 ? tip(ls[0]) : '<b>' + n + ' logements</b><br>' + ST.filter(function (s) { return c[s[0]]; }).map(function (s) { return '<span style="color:' + s[2] + '">●</span> ' + E(s[1]) + ' : <b>' + c[s[0]] + '</b>'; }).join('<br>') + '<br>Commandes : <b>' + eur(ls.reduce(function (a, l) { return a + (l.m || 0); }, 0)) + '</b>' + (ls.some(function (l) { return l.am; }) ? '<br>☢️ ' + ls.filter(function (l) { return l.am; }).length + ' avec amiante' : '') + '<br><i>toucher = zoom</i>', { sticky: true, direction: 'top' });
+      m.on('click', function () { CARTE.flyTo([la, lo], Math.min(19, z + 2)); });
+    });
+    var TR = Gs.filter(function (l) { return l.s === 'tr'; });
+    if ($('dH').checked && LL.heatLayer && TR.length) G.heat = LL.heatLayer(TR.map(function (l) { var g = gp(l); return [g.la, g.lo, 1]; }), { radius: 36, blur: 28, maxZoom: 15, minOpacity: .3, gradient: { .2: '#3b82f6', .5: '#facc15', .85: '#ef4444' } }).addTo(CARTE);
+    if ($('dR').checked && G.opt) Gs.forEach(function (l) { var g = gp(l), d = G.opt.aff[keyOf(l)]; if (!d) return; var to = d.b ? G.opt.c : B; LL.polyline([[g.la, g.lo], [to.la, to.lo]], { color: d.t > seuil() ? '#ff3b3b' : d.b ? '#ffd60a' : '#3ddc7a', weight: 1.2, opacity: .45, className: 'dcFlow', interactive: false }).addTo(gR); });
+    $('dkN').textContent = S.length; $('dkX').textContent = S.length - Gs.length; $('dkT').textContent = G.L.filter(function (l) { return l.s === 'tr'; }).length; $('dkV').textContent = G.L.filter(function (l) { return l.s === 'vts'; }).length;
+    $('dkM').textContent = eur(S.reduce(function (a, l) { return a + (l.m || 0); }, 0));
+    [].forEach.call(document.querySelectorAll('.dtv'), function (e) { e.textContent = seuil(); });
+    ST.forEach(function (s) { $('dc_' + s[0]).textContent = G.L.filter(function (l) { return l.s === s[0]; }).length; });
+    if (G.opt) { var ok = 0, tt = 0; Gs.forEach(function (l) { var d = G.opt.aff[keyOf(l)]; if (d) { tt++; if (d.t <= seuil()) ok++; } }); $('dk10').textContent = tt ? Math.round(ok / tt * 100) + ' %' : '–'; }
+    var R = {}; S.forEach(function (l) { var k = l.a.replace(/^\s*\S+\s+/, '') + '|' + l.v; (R[k] = R[k] || []).push(l); });
+    var RL = Object.keys(R).map(function (k) { return [k, R[k]]; }).sort(function (a, b) { return b[1].length - a[1].length; }).slice(0, 40), mx = RL[0] ? RL[0][1].length : 1;
+    $('dRu').innerHTML = RL.map(function (x, i) { var p = x[0].split('|'), c = {}; x[1].forEach(function (l) { c[l.s] = (c[l.s] || 0) + 1; }); return '<div class="rw" data-i="' + i + '"><div style="flex:1">' + E(p[0]) + ' <span style="color:#8fa2c4">· ' + E(p[1].replace('Bruay-la-Buissière', 'Bruay')) + '</span><div class="bar" style="width:' + (x[1].length / mx * 100) + '%">' + ST.filter(function (s) { return c[s[0]]; }).map(function (s) { return '<div style="flex:' + c[s[0]] + ';background:' + s[2] + '"></div>'; }).join('') + '</div></div><b>' + x[1].length + '</b></div>'; }).join('');
+    [].forEach.call(document.querySelectorAll('#dRu .rw'), function (e) { e.onclick = function () { var g = RL[+e.dataset.i][1].filter(gp); if (g.length) CARTE.flyToBounds(LL.latLngBounds(g.map(function (l) { var p = gp(l); return [p.la, p.lo]; })).pad(.5), { maxZoom: 18 }); }; });
+    var NL = S.filter(function (l) { var g = GEO[keyOf(l)]; return g && g.ko; });
+    $('dNl').innerHTML = NL.length ? NL.map(function (l) { return E(l.a + ', ' + l.v) + ' <span style="color:#8fa2c4">(UG ' + E(l.ug) + ' – ' + E(GEO[keyOf(l)].ko) + ')</span>'; }).join('<br>') : 'Aucun.';
+  }
+  /* ---- base complémentaire ---- */
+  function mat(src, dst) {
+    var out = src.map(function () { return []; }), jobs = [];
+    for (var i = 0; i < src.length; i += 20) for (var j = 0; j < dst.length; j += 60) jobs.push([i, j]);
+    return jobs.reduce(function (pr, jb) { return pr.then(function () {
+      var s = src.slice(jb[0], jb[0] + 20), d = dst.slice(jb[1], jb[1] + 60);
+      var u = 'https://router.project-osrm.org/table/v1/driving/' + s.concat(d).map(function (p) { return p.lo.toFixed(5) + ',' + p.la.toFixed(5); }).join(';') + '?sources=' + s.map(function (x, k) { return k; }).join(';') + '&destinations=' + d.map(function (x, k) { return s.length + k; }).join(';') + '&annotations=duration';
+      return fetch(u).then(function (r) { return r.json(); }).then(function (js) { if (js.code !== 'Ok') throw new Error(js.code); js.durations.forEach(function (row, a) { row.forEach(function (v, b) { out[jb[0] + a][jb[1] + b] = v == null ? 1e9 : v / 60; }); }); });
+    }); }, Promise.resolve()).then(function () { return out; });
+  }
+  function optimiser() {
+    var T = seuil(), R = $('dOR'), Ls = sel().filter(gp); if (!Ls.length) { R.textContent = 'Aucun logement coché.'; return; }
+    var c = {}; Ls.forEach(function (l) { var g = gp(l), k = Math.round(g.la / .008) + ':' + Math.round(g.lo / .012); var o = c[k] = c[k] || { la: 0, lo: 0, w: 0, v: {}, ks: [] }; o.la += g.la; o.lo += g.lo; o.w++; o.v[l.v] = 1; o.ks.push(keyOf(l)); });
+    var D = Object.keys(c).map(function (k) { var o = c[k]; return { la: o.la / o.w, lo: o.lo / o.w, w: o.w, v: Object.keys(o.v).join(', '), ks: o.ks }; });
+    var la = D.map(function (d) { return d.la; }), lo = D.map(function (d) { return d.lo; }), bb = { a: Math.min.apply(0, la) - .01, b: Math.max.apply(0, la) + .01, c: Math.min.apply(0, lo) - .015, d: Math.max.apply(0, lo) + .015 }, C = [{ la: B.la, lo: B.lo }];
+    for (var y = bb.a; y <= bb.b; y += .016) for (var x = bb.c; x <= bb.d; x += .024) C.push({ la: y, lo: x });
+    var eva = function (rB, row) { var ok = 0, okB = 0, mx = 0, st = 0, sw = 0; D.forEach(function (d, i) { var t = Math.min(rB[i], row[i]); sw += d.w; st += t * d.w; mx = Math.max(mx, t); if (t <= T) ok += d.w; if (rB[i] <= T) okB += d.w; }); return { ok: ok, okB: okB, mx: mx, moy: st / sw, tot: sw }; };
+    var tri = function (p, q) { return q.e.ok - p.e.ok || p.e.mx - q.e.mx || p.e.moy - q.e.moy; };
+    R.textContent = '★ Passe 1 / 2 : ' + (C.length - 1) + ' emplacements testés…'; gO.clearLayers();
+    mat(C, D).then(function (M) {
+      var rB = M[0], sc = C.slice(1).map(function (c0, i) { return { c: c0, row: M[i + 1], e: eva(rB, M[i + 1]) }; }).sort(tri), b0 = sc[0].c, C2 = [];
+      for (var yy = -2; yy <= 2; yy++) for (var xx = -2; xx <= 2; xx++) C2.push({ la: b0.la + yy * .004, lo: b0.lo + xx * .006 });
+      R.textContent = '★ Passe 2 / 2 : affinage…';
+      return mat(C2, D).then(function (M2) {
+        var op = C2.map(function (c0, i) { return { c: c0, row: M2[i], e: eva(rB, M2[i]) }; }).concat([sc[0]]).sort(tri)[0], e = op.e, aff = {}, nB = [0, 0];
+        D.forEach(function (d, i) { var b = op.row[i] < rB[i], t = Math.min(rB[i], op.row[i]); nB[b ? 1 : 0] += d.w; d.ks.forEach(function (k) { aff[k] = { b: b, t: t }; }); });
+        G.opt = { c: op.c, aff: aff };
+        Ls.forEach(function (l) { var d = aff[keyOf(l)]; if (d) G.T[l.ug] = d.t; });
+        return fetch('https://data.geopf.fr/geocodage/reverse?limit=1&lon=' + op.c.lo + '&lat=' + op.c.la).then(function (r) { return r.json(); }).then(function (js) { return js.features[0].properties.label; }).catch(function () { return op.c.la.toFixed(5) + ', ' + op.c.lo.toFixed(5); }).then(function (adr) {
+          LL.circle([op.c.la, op.c.lo], { radius: 800, color: '#ffd60a', weight: 2, dashArray: '6 6', fillOpacity: .06 }).addTo(gO);
+          LL.marker([op.c.la, op.c.lo], { zIndexOffset: 3000, icon: LL.divIcon({ className: '', html: '<div class="dcStar">★ NOUVELLE BASE DÉCHETS</div>', iconSize: [0, 0], iconAnchor: [80, 14] }) }).bindTooltip('<b>Base déchets complémentaire (calculée)</b><br>près de : ' + E(adr) + '<br>Zone de recherche ≈ 800 m : foncier, urbanisme, accès PL, ICPE à vérifier').addTo(gO);
+          var pc = function (x) { return Math.round(x / e.tot * 100) + ' %'; }, rest = D.filter(function (d, i) { return Math.min(rB[i], op.row[i]) > T; });
+          var mB = Math.round(Math.max.apply(0, rB.filter(function (v) { return v < 1e8; }))), moyB = Math.round(D.reduce(function (s, d, i) { return s + rB[i] * d.w; }, 0) / e.tot);
+          R.innerHTML = '<b style="color:#ffd60a">★ Nouvelle base : près de ' + E(adr) + '</b><table class="res" style="border-collapse:collapse;margin-top:6px"><tr><td></td><td><b>Bruay seule</b></td><td><b>Bruay + ★</b></td></tr><tr><td>Logts ≤ ' + T + ' min</td><td>' + e.okB + ' (' + pc(e.okB) + ')</td><td><b style="color:#3ddc7a">' + e.ok + ' (' + pc(e.ok) + ')</b></td></tr><tr><td>Temps max</td><td>' + mB + ' min</td><td>' + Math.round(e.mx) + ' min</td></tr><tr><td>Temps moyen</td><td>' + moyB + ' min</td><td>' + Math.round(e.moy) + ' min</td></tr></table>' +
+            '<div style="margin-top:6px">' + nB[0] + ' logements vers Bruay (vert), ' + nB[1] + ' vers la nouvelle base (jaune).</div>' +
+            (rest.length ? '<div style="color:#ff6b6b;margin-top:4px">' + (e.tot - e.ok) + ' logement(s) au-delà de ' + T + ' min (rouge) : ' + E(Array.from(new Set(rest.map(function (d) { return d.v; }))).join(', ')) + '.</div>' : '<div style="color:#3ddc7a;margin-top:4px">✔ 100 % des logements cochés à ≤ ' + T + ' min d\'une base.</div>') +
+            '<div class="nt" style="margin-top:4px">' + (C.length - 1) + ' + 25 emplacements testés, ' + D.length + ' secteurs pondérés par le nombre de logements, temps OSRM. Recalcul à chaque ouverture : la position suit l\'avancement (VTS faites exclues par défaut).</div>';
+          try { upsert('params', { id: 'baseDechets2', v: { la: op.c.la, lo: op.c.lo, adr: adr, seuil: T, ok: e.ok, tot: e.tot, le: Date.now() } }); } catch (x2) { }
+          draw();
+        });
+      });
+    }).catch(function (x) { R.textContent = 'Calcul impossible (temps de route indisponibles : ' + (x && x.message) + '). Réessaie plus tard.'; });
+  }
+  /* ---- interactions ---- */
+  [].forEach.call(document.querySelectorAll('.dSf,.dPf'), function (e) { e.onchange = function () { draw(); clearTimeout(G.to); G.to = setTimeout(optimiser, 700); }; });
+  $('dH').onchange = draw; $('dR').onchange = draw; $('dSe').oninput = draw; $('dSe').onchange = optimiser; $('dOpt').onclick = optimiser;
+  CARTE.on('zoomend', draw);
+  var tl = $('dTl'), setT = function (v) { G.curD = v >= 100 ? null : W0 + (W1 - W0) * v / 100; $('dTd').textContent = v >= 100 ? 'aujourd\'hui' : 'VTE faites au ' + new Date(G.curD).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }); draw(); };
+  tl.oninput = function () { setT(+tl.value); };
+  $('dPl').onclick = function () { if (G.tm) { clearInterval(G.tm); G.tm = null; $('dPl').textContent = '▶ Lecture'; return; } if (+tl.value >= 100) tl.value = 0; $('dPl').textContent = '⏸ Pause'; G.tm = setInterval(function () { if (!$('dTl')) { clearInterval(G.tm); G.tm = null; return; } tl.value = Math.min(100, +tl.value + 1); setT(+tl.value); if (+tl.value >= 100) { clearInterval(G.tm); G.tm = null; $('dPl').textContent = '▶ Lecture'; } }, 140); };
+  draw();
+  var Gs0 = G.L.filter(gp); if (Gs0.length) CARTE.fitBounds(LL.latLngBounds(Gs0.map(function (l) { var g = gp(l); return [g.la, g.lo]; }).concat([[B.la, B.lo]])).pad(.05));
+  /* ---- localisation des adresses manquantes ---- */
+  var vus = {}, todo = G.L.filter(function (l) { var k = keyOf(l); if (GEO[k] || vus[k]) return false; vus[k] = 1; return true; }), fait = 0, err = 0, tot = todo.length, i = 0;
+  var maj = function () { if (!$('dgs')) return; $('dgs').textContent = tot ? 'Localisation des adresses (IGN) : ' + fait + ' / ' + tot + (err ? ' · ' + err + ' erreur(s) réseau' : '') : 'Adresses déjà localisées (mémoire).'; $('dpg').style.width = (tot ? fait / tot * 100 : 100) + '%'; };
+  maj();
+  var w = function () { if (i >= todo.length || !$('dcM')) return Promise.resolve(); var l = todo[i++]; return geocode(l).then(function (r) { GEO[keyOf(l)] = r; }).catch(function () { err++; }).then(function () { fait++; if (fait % 30 === 0) { geoSave(false); maj(); draw(); } return w(); }); };
+  Promise.all([w(), w(), w(), w(), w(), w()]).then(function () { if (!$('dcM')) return; geoSave(tot > 0); maj(); var Gs = G.L.filter(gp); if (tot && Gs.length) CARTE.fitBounds(LL.latLngBounds(Gs.map(function (l) { var g = gp(l); return [g.la, g.lo]; }).concat([[B.la, B.lo]])).pad(.05)); draw(); optimiser(); });
+}
+(window.EVX_READY || Promise.resolve()).then(function () {
+  (function reg() { if (typeof routes === 'undefined') return setTimeout(reg, 300); routes.dechets = page; if (/^#\/dechets$/.test(location.hash) && typeof render === 'function') render(); })();
+});
+window.EvoludCarte = { donnees: donnees, GEO: function () { return GEO; }, page: page };
+})();
