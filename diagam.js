@@ -5365,7 +5365,7 @@ var CSS = '#p2{--n:#0B1C2E;--n2:#12253A;--n3:#1A334D;--g:#C9A227;--g2:#E8D5A3;--
   '@media print{body *{visibility:hidden}#p2print,#p2print *{visibility:visible}#p2print{position:absolute;left:0;top:0;width:100%;color:#000;background:#fff}#p2print .job{border:1px solid #999!important;background:#fff!important;color:#000!important}#p2print small{color:#333!important}}';
 function toastP(m) { var t = document.getElementById('p2toast'); if (!t) { t = document.createElement('div'); t.id = 'p2toast'; document.body.appendChild(t); } t.textContent = m; t.style.display = 'block'; clearTimeout(toastP.h); toastP.h = setTimeout(function () { t.style.display = 'none'; }, 2400); }
 var okFin = function () { try { return typeof window.okOps === 'function' ? !!okOps() : can('conducteur'); } catch (e) { return false; } };
-var VUES = [['mission', '🛰️ Mission'], ['jour', '📋 Jour'], ['mois', '🗓️ Mois'], ['annee', '📈 Année'], ['appels', '📞 À appeler'], ['liste', '🏠 Logements'], ['sim', '🧪 Simulateur'], ['regles', '❓ Comment ça marche']];
+var VUES = [['mission', '🛰️ Mission'], ['jour', '📋 Jour'], ['mois', '🗓️ Mois'], ['annee', '📈 Année'], ['appels', '📞 À appeler'], ['liste', '🏠 Logements'], ['sim', '🧪 Simulateur'], ['classique', '🎛️ Command Center'], ['regles', '❓ Comment ça marche']];
 var TAGC = { pret: ['tp', 'Prêt'], diag: ['tx', 'Diag attendu'], sansvte: ['tx', 'VTE à faire'], bloque: ['tr', 'Bloqué'], recep: ['tc', 'À réceptionner'] };
 function jobDuJour(R, k, lane) { var out = []; R.J.forEach(function (j) { j.steps.forEach(function (s) { if (k >= s.s && k <= s.e && (lane ? (s.t === lane) : true)) out.push({ j: j, s: s }); }); }); return out; }
 function tags(j) { var t = ''; if (j.steps.some(function (s) { return s.fx; })) t += '<span class="tg tx">📅 Excel</span>'; if (j.pin) t += '<span class="tg tc">' + (j.pin.c ? '✅ RDV confirmé' : '📌 fixé') + '</span>'; if (j.projete) t += '<span class="tg tp">projeté</span>'; if (j.retard) t += '<span class="tg tr">+' + j.retard + ' j</span>'; return t; }
@@ -5487,7 +5487,7 @@ function vRegles(R) {
     '<li><b>Ce qui n\'est pas encore possible est projeté</b> : logements en attente de diag (au rythme de ' + R.C.diagSem + ' diags reçus / semaine) et logements sans VTE (' + R.C.vteSem + ' VTE / semaine). Ils apparaissent en « projeté ».</li>' +
     '<li><b>Chaque logement explique sa place</b> : touchez-le, la rubrique « Pourquoi ici ? » donne toutes les raisons.</li>' +
     '<li><b>Vous gardez la main</b> : déplacer, fixer, confirmer un RDV avec le locataire ; tout se recalcule.</li></ol>' +
-    '<div class="mut" style="font-size:12px">Ancienne version de la planification : <a href="#/planifclassique">ouvrir</a> · Moteur Évolud — conçu et développé par Saïd OUFQIR.</div></div>';
+    '<div class="mut" style="font-size:12px">Planification Command Center : <a href="#/cmdcenter">ouvrir</a> · Moteur Évolud — conçu et développé par Saïd OUFQIR.</div></div>';
 }
 function modal(R, ug) {
   var j = R.J.filter(function (x) { return x.ug === ug; })[0]; if (!j) return;
@@ -5518,6 +5518,7 @@ function brancher(root) {
     if (b.id === 'p2pr') { window.print(); return; }
     if (b.id === 'p2apply') { var c = Object.assign({}, P().cfg || {}, SIM || {}); SIM = null; sauver({ cfg: c }, '💾 Moyens enregistrés'); rendre(); return; }
     if (b.id === 'p2reset' || b.id === 'p2reset2') { SIM = null; CACHE = null; rendre(); return; }
+    if (a('data-v') === 'classique') { go('#/cmdcenter'); return; }
     if (a('data-v')) { VUE = a('data-v'); rendre(); window.scrollTo(0, 0); return; }
     if (a('data-j')) { var v = a('data-j'), R = plan(); JOUR = v === '0' ? 0 : v === 'd' ? 1 : Math.max(0, (JOUR || 0) + (+v)); rendre(); return; }
     if (a('data-m')) { var mv = +a('data-m'), cur = MOIS || TODAY().slice(0, 7); if (!mv) MOIS = null; else { var dd = D(cur + '-15'); dd.setMonth(dd.getMonth() + mv); MOIS = iso(dd).slice(0, 7); } rendre(); return; }
@@ -5563,7 +5564,11 @@ function carteVTE() {
 (window.EVX_READY || Promise.resolve()).then(function () {
   (function reg() { if (typeof routes === 'undefined' || !routes.planification) return setTimeout(reg, 300);
     if (!routes.planifclassique) routes.planifclassique = routes.planification;
+    routes.cmdcenter = routes.planifclassique;   /* lien sans « #/planif… » (outils.js planNet efface ces liens) */
     routes.planification = page; routes.monplanning = page;
+    (function grp2() { var O = window.EvoludOptions; if (!O || !O.GROUPES) return setTimeout(grp2, 500); if (O.GROUPES.__p2c) return; O.GROUPES.__p2c = 1;   /* Saïd 04/12 : « le planning de tout à l'heure était bien, il faut l'ajouter » */
+      var g = O.GROUPES.filter(function (x) { return /Planning/.test(x[0]); })[0] || O.GROUPES[0]; var i = g[1].findIndex(function (x) { return x[0] === '#/monplanning' || x[0] === '#/planification'; });
+      g[1].splice(i + 1, 0, ['#/cmdcenter', '🎛️', 'Planification · Command Center', 'vue direction, planning équipes, simulateur']); })();
     if (/^#\/(planification|monplanning)/.test(location.hash) && typeof render === 'function') render(); })();
   window.addEventListener('hashchange', function () { setTimeout(carteVTE, 250); }); setTimeout(carteVTE, 1500);
 });
