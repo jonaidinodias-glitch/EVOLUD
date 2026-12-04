@@ -3579,6 +3579,7 @@ window.addEventListener('hashchange', function () { setTimeout(maj, 300); });
 (function () {
 'use strict';
 if (window.__evGardien) return; window.__evGardien = 1;
+return;   /* v6.56 : remplacé par le module « stable & rapide » (fin de fichier) */
 var pos = { h: location.hash, y: window.scrollY }, main = 0, nav = 0, cible = null, essais = 0, prevY = window.scrollY, quoi = '';
 var bloque = function () { return /^#\/vte\//.test(location.hash) && window.EvoludStay; };   // la VTE a déjà son propre gardien (champ en cours)
 ['wheel', 'touchstart', 'touchmove', 'keydown', 'mousedown', 'pointerdown'].forEach(function (ev) { window.addEventListener(ev, function (e) { main = Date.now(); cible = null; quoi = ev === 'keydown' ? 'k:' + (e.key || '') : ev; }, { passive: true, capture: true }); });
@@ -3617,6 +3618,7 @@ window.EvoludGardien = { pos: function () { return pos; } };
 (function () {
 'use strict';
 if (window.__evGarde2) return; window.__evGarde2 = 1;
+return;   /* v6.56 : remplacé par le module « stable & rapide » (fin de fichier) */
 var geste = 0, H = location.hash, W = 0, C = {}, enCours = false;
 ['wheel', 'touchstart', 'touchmove', 'keydown', 'mousedown'].forEach(function (ev) { window.addEventListener(ev, function () { geste = Date.now(); }, { passive: true, capture: true }); });
 function defile(el) { if (!el || el === document.body || el === document.documentElement) return false; var s = getComputedStyle(el); return /(auto|scroll)/.test(s.overflowY + s.overflow) && el.scrollHeight > el.clientHeight + 4; }
@@ -4380,8 +4382,9 @@ window.EvoludDechets = { adresses: adresses, statut: statut, besoins: besoins, G
 if (window.__evCarte2) return; window.__evCarte2 = 1;
 var PRE = {"151 rue de colombie|bruay-la-buissière": [50.472107, 2.547278, ""], "46 rue franchet d'esperey|houdain": [50.460947, 2.546431, ""], "92 rue franchet d'esperey|houdain": [50.462906, 2.548833, ""], "64 rue du maréchal lyautey|houdain": [50.464842, 2.555023, ""], "23 rue du soudan|bruay-la-buissière": [50.470675, 2.558653, ""], "85 rue de kita|bruay-la-buissière": [50.472357, 2.5619, ""], "69 rue du général castelnau|houdain": [50.457122, 2.54851, ""], "172 rue du chili|bruay-la-buissière": [50.472223, 2.549017, ""], "98 rue de colombie|bruay-la-buissière": [50.47236, 2.546631, ""], "48 rue franchet d'esperey|houdain": [50.460983, 2.546472, ""], "69 rue franchet d'esperey|houdain": [50.461554, 2.547041, ""], "54 rue de colombie|bruay-la-buissière": [50.472632, 2.54616, ""], "12 rue franchet d'esperey|houdain": [50.459108, 2.54526, ""], "54 rue franchet d'esperey|houdain": [50.461367, 2.546944, ""], "282 rue kléber carpentier|bruay-la-buissière": [50.473248, 2.559892, ""], "19 rue du brésil|bruay-la-buissière": [50.472535, 2.549943, ""], "223 rue du brésil|bruay-la-buissière": [50.471346, 2.551676, ""], "22 rue du général galliéni|houdain": [50.46081, 2.552992, "interprété : Rue du Maréchal Gallieni"], "52 rue de panama|bruay-la-buissière": [50.473684, 2.547199, ""], "70 rue du chili|bruay-la-buissière": [50.472904, 2.549916, ""], "20 rue franchet d'esperey|houdain": [50.459355, 2.545319, ""], "247 rue du sénégal|bruay-la-buissière": [50.470867, 2.558275, ""], "6 rue du général de mitry|houdain": [50.456647, 2.549771, ""], "11 rue de pau|houdain": [50.458657, 2.548504, "interprété : Rue du Général Pau"], "43 rue franchet d'esperey|houdain": [50.46068, 2.545956, ""], "291 rue kléber carpentier|bruay-la-buissière": [50.47326, 2.560096, ""], "90 rue du sénégal|bruay-la-buissière": [50.471654, 2.556464, ""], "57 rue du général castelnau|houdain": [50.45746, 2.548266, ""], "245 rue du brésil|bruay-la-buissière": [50.471212, 2.551916, ""], "60 rue du soudan|bruay-la-buissière": [50.470389, 2.559003, ""], "49a rue du général de mitry|houdain": [50.458888, 2.552287, "position = rue (numéro 49A non trouvé)"], "73 rue de kita|bruay-la-buissière": [50.472431, 2.561754, ""], "318 rue de colombie|bruay-la-buissière": [50.471052, 2.548889, ""], "53 rue du sénégal|bruay-la-buissière": [50.471939, 2.556118, ""], "12 rue du mississipi|bruay-la-buissière": [50.473281, 2.551597, ""], "34 rue du mississipi|bruay-la-buissière": [50.473463, 2.551765, ""], "77 rue de l'uruguay|bruay-la-buissière": [50.474094, 2.551268, ""], "35 rue du maréchal fayolle|houdain": [50.45878, 2.550109, ""], "6 rue de kita|bruay-la-buissière": [50.47273, 2.560939, ""], "175 rue du brésil|bruay-la-buissière": [50.471617, 2.551194, ""], "210 rue de dakar|bruay-la-buissière": [50.472598, 2.558991, ""], "51 rue de mauritanie|bruay-la-buissière": [50.471191, 2.559822, ""], "181 rue du sénégal|bruay-la-buissière": [50.471247, 2.557503, ""], "76 rue du maréchal lyautey|houdain": [50.464608, 2.555479, ""], "295 rue des etats unis|bruay-la-buissière": [50.471918, 2.554116, ""], "48 rue de kita|bruay-la-buissière": [50.472504, 2.561381, ""], "221 rue de l'argentine|bruay-la-buissière": [50.470629, 2.551069, ""], "8 rue du soudan|bruay-la-buissière": [50.470688, 2.558398, ""], "41 rue du sénégal|bruay-la-buissière": [50.471989, 2.556017, ""], "33 rue de kita|bruay-la-buissière": [50.472652, 2.561314, ""], "40 franchet d'esperey|houdain": [50.460558, 2.545946, ""]};
 var BASE0 = { la: 50.474372, lo: 2.548136, lab: '76 Rue du Canada 62700 Bruay-la-Buissière' };
-var CP = { 'bruay': '62700', 'houdain': '62150', 'marles': '62540', 'divion': '62460', 'noeux': '62290', 'nœux': '62290', 'hersin': '62530', 'annequin': '62149', 'vermelles': '62980', 'douvrin': '62138', 'mazingarbe': '62670' };
-var ST = [['tr', 'En travaux', '#ff3b3b'], ['vtp', 'VTS programmée', '#4cc9f0'], ['att', 'VTE faite – attente diag / analyse', '#ffb35c'], ['blq', 'Bloquant locataire', '#c77dff'], ['av', 'VTE à faire', '#6f7f9c'], ['vts', 'VTS faite (terminé)', '#3ddc7a']];
+var CP = { 'bruay': '62700', 'houdain': '62150', 'marles': '62540', 'divion': '62460', 'noeux': '62290', 'nœux': '62290', 'hersin': '62530', 'annequin': '62149', 'vermelles': '62980', 'douvrin': '62138', 'mazingarbe': '62670',
+  /* v6.54 : communes du parc Gamma complet */ 'barlin': '62620', 'auchel': '62260', 'maisnil': '62620', 'haisnes': '62138', 'cauchy': '62260', 'bethune': '62400', 'annezin': '62232', 'lozinghem': '62540', 'gosnay': '62199', 'labourse': '62113', 'noyelles': '62980', 'calonne': '62470', 'haillicourt': '62940', 'sailly': '62113', 'beuvry': '62660', 'violaines': '62138' };
+var ST = [['tr', 'En travaux', '#ff3b3b'], ['vtp', 'VTS programmée', '#4cc9f0'], ['att', 'VTE faite – attente diag / analyse', '#ffb35c'], ['blq', 'Bloquant locataire', '#c77dff'], ['av', 'VTE à faire', '#6f7f9c'], ['fut', 'Programme à venir (Gamma, rien de démarré)', '#2c3e66'], ['vts', 'VTS faite / réceptionné', '#3ddc7a']];
 var COL = {}; ST.forEach(function (s) { COL[s[0]] = s[2]; });
 var E = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
 var nz = function (s) { return String(s || '').toLowerCase().replace(/œ/g, 'oe').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); };
@@ -4391,7 +4394,8 @@ var fr = function (d) { return d ? String(d).slice(0, 10).split('-').reverse().j
 var lg = function (ug) { try { return log(ug) || {}; } catch (e) { return {}; } };
 var num = function (v) { if (v === '' || v == null) return null; var n = +String(v).replace(/[\s€]/g, '').replace(',', '.'); return isNaN(n) ? null : n; };
 var cpOf = function (v) { var n = nz(v).split(' ')[0]; return CP[n] || ''; };
-var commune = function (v) { var n = nz(v); if (/^bruay/.test(n)) return 'Bruay-la-Buissière'; if (/^marles/.test(n)) return 'Marles-les-Mines'; if (/^noeux/.test(n)) return 'Nœux-les-Mines'; if (/^hersin/.test(n)) return 'Hersin-Coupigny'; return String(v || '').trim(); };
+var VILLES = { 'bruay la buissiere': 'Bruay-la-Buissière', 'marles les mines': 'Marles-les-Mines', 'noeux les mines': 'Nœux-les-Mines', 'hersin coupigny': 'Hersin-Coupigny', 'maisnil les ruitz': 'Maisnil-lès-Ruitz', 'cauchy a la tour': 'Cauchy-à-la-Tour', 'bethune': 'Béthune', 'noyelles les vermelles': 'Noyelles-lès-Vermelles', 'calonne ricouart': 'Calonne-Ricouart', 'sailly labourse': 'Sailly-Labourse' };
+var commune = function (v) { var n = nz(v); if (/^bruay/.test(n)) return 'Bruay-la-Buissière'; if (/^marles/.test(n)) return 'Marles-les-Mines'; if (/^noeux/.test(n)) return 'Nœux-les-Mines'; if (/^hersin/.test(n)) return 'Hersin-Coupigny'; if (VILLES[n]) return VILLES[n]; var t = String(v || '').trim(); return /^[A-Z\s'-]+$/.test(t) ? t.toLowerCase().replace(/(^|[\s-])\S/g, function (c) { return c.toUpperCase(); }) : t; };
 /* ---------- géocodage (cache local + partagé) ---------- */
 var KC = 'evolud_geo_carte_v2', GEO = {};
 try { GEO = JSON.parse(localStorage.getItem(KC) || '{}') || {}; } catch (e) { GEO = {}; }
@@ -4445,6 +4449,13 @@ function donnees() {
     var g = (window.GAMMA || {})[ug] || {}, vts = (g.vts || []).filter(Boolean).sort()[0] || s.vts || '';
     L.push({ ug: ug, a: a, v: commune(l.v || s.v), s: st, p: String(s.p || l.p || ''), vte: vte, vts: vts, pr: prs, am: am, m: m || 0 });
   });
+  /* v6.54 : parc complet Gamma (export du 04/12/2026, module gall) : logements hors Évolud ajoutés avec leur statut Gamma */
+  try { var GA = window.EVOLUD_GALL && EVOLUD_GALL.L; if (GA) { var vu = {}; L.forEach(function (x) { vu[x.ug] = x; });
+    GA.forEach(function (r) { var ug = r[0], ph = [r[7], r[8], r[9], r[10]].map(function (x) { return String(x || ''); });
+      if (vu[ug]) { if (!vu[ug].p && r[5]) vu[ug].p = String(r[5]); if (r[11]) vu[ug].sc = r[11]; return; }
+      if (/annul/i.test(ph.join(' ')) || !r[1]) return;
+      var st = /^ok/i.test(ph[3]) ? 'vts' : /\d{2}\/\d{2}\/\d{4}/.test(ph[2]) ? 'tr' : /^ok/i.test(ph[1]) ? 'att' : /^ok/i.test(ph[0]) ? 'av' : 'fut';
+      L.push({ ug: ug, a: r[1], v: commune(r[2]), s: st, p: String(r[5] || ''), vte: '', vts: '', pr: [], am: '', m: 0, sc: r[11] || 0, gam: { cite: r[3], ant: r[4], cl: r[6], ph: ph } }); }); } } catch (e) { console.warn('parc Gamma', e); }
   return L;
 }
 /* ---------- écran ---------- */
@@ -4480,7 +4491,7 @@ function page() {
   var app = document.getElementById('app'); if (!app) return;
   if (!document.getElementById('dcxCss')) { var st = document.createElement('style'); st.id = 'dcxCss'; st.textContent = CSS; document.head.appendChild(st); }
   var d0 = G.L.map(function (l) { return l.vte; }).filter(Boolean).sort()[0] || auj();
-  app.innerHTML = '<div id="dcx"><div class="hd"><h1>🛰️ Chantiers & bases déchets — en direct</h1><div class="sub">Tous les logements Évolud · statuts recalculés à l\'ouverture (Gamma, VTE, VTS, planning) · ' + fr(auj()) + '</div>' +
+  app.innerHTML = '<div id="dcx"><div class="hd"><h1>🛰️ Chantiers & bases déchets — en direct</h1><div class="sub">' + (window.EVOLUD_GALL ? 'Parc complet Gamma (' + EVOLUD_GALL.L.length + ' logements, export du ' + fr(EVOLUD_GALL.genere) + ') + ' : '') + 'tous les logements Évolud · statuts recalculés à l\'ouverture (Gamma, VTE, VTS, planning) · ' + fr(auj()) + '</div>' +
     '<div class="kp"><div class="k"><b id="dkN"></b><span>logements affichés</span></div><div class="k"><b id="dkT" style="color:#ff6b6b"></b><span>en travaux</span></div><div class="k"><b id="dkV" style="color:#3ddc7a"></b><span>VTS faites</span></div><div class="k"><b id="dk10" style="color:#ffd60a">…</b><span>à ≤ <span class="dtv">10</span> min d\'une base</span></div><div class="k"><b id="dkM" style="color:#ffb35c"></b><span>commandes</span></div><div class="k"><b id="dkX"></b><span>non localisés</span></div></div>' +
     '<div class="nt" id="dgs" style="margin-top:8px"></div><div class="pg"><div id="dpg"></div></div></div>' +
     '<div class="lay"><div class="sd">' +
@@ -4519,7 +4530,7 @@ function carte(W0, W1) {
     ST.forEach(function (s) { var k = c[s[0]]; if (!k) return; var f = k / n; segs += '<circle r="' + R + '" cx="' + r + '" cy="' + r + '" fill="none" stroke="' + s[2] + '" stroke-width="8" stroke-dasharray="' + (f * C) + ' ' + C + '" stroke-dashoffset="' + (-a * C) + '" transform="rotate(-90 ' + r + ' ' + r + ')"/>'; a += f; });
     return '<div class="dcDo" style="width:' + 2 * r + 'px;height:' + 2 * r + 'px">' + (c.tr ? '<div class="rg"></div>' : '') + '<svg width="' + 2 * r + '" height="' + 2 * r + '"><circle r="' + (R - 4) + '" cx="' + r + '" cy="' + r + '" fill="#0b1426" fill-opacity=".85"/>' + segs + '<text x="' + r + '" y="' + (r + 4) + '" text-anchor="middle" font-size="' + Math.max(10, Math.min(15, r / 2)) + '" font-weight="800" fill="#fff">' + n + '</text></svg></div>';
   }
-  function tip(l) { var t = G.T[l.ug], g = gp(l); return '<b>' + E(l.a + ', ' + l.v) + '</b><br>UG ' + E(l.ug) + (l.p ? ' · programme ' + E(l.p) : '') + '<br><span style="color:' + COL[l.s] + '">●</span> ' + E(ST.filter(function (s) { return s[0] === l.s; })[0][1]) + (l.vte ? '<br>VTE ' + fr(l.vte) : '') + (l.vts ? ' · VTS ' + fr(l.vts) : '') + (l.pr.length ? '<br>' + E(l.pr.join(', ')) : '') + (l.am ? '<br>☢️ <b style="color:#ff6b6b">' + E(l.am) + '</b>' : '') + (l.m ? '<br>Commande : <b>' + eur(l.m) + '</b>' : '') + (t ? '<br>Route vers la base la plus proche : <b>' + Math.round(t) + ' min</b>' : '') + (g && g.n ? '<br><i>' + E(g.n) + '</i>' : ''); }
+  function tip(l) { var t = G.T[l.ug], g = gp(l); return '<b>' + E(l.a + ', ' + l.v) + '</b><br>UG ' + E(l.ug) + (l.p ? ' · programme ' + E(l.p) : '') + '<br><span style="color:' + COL[l.s] + '">●</span> ' + E(ST.filter(function (s) { return s[0] === l.s; })[0][1]) + (l.vte ? '<br>VTE ' + fr(l.vte) : '') + (l.vts ? ' · VTS ' + fr(l.vts) : '') + (l.pr.length ? '<br>' + E(l.pr.join(', ')) : '') + (l.am ? '<br>☢️ <b style="color:#ff6b6b">' + E(l.am) + '</b>' : '') + (l.m ? '<br>Commande : <b>' + eur(l.m) + '</b>' : '') + (!l.m && l.sc ? '<br>Montant scénario Gamma : <b>' + eur(l.sc) + '</b>' : '') + (l.gam ? '<br><span style="color:#8fa2c4">Parc Gamma · ' + E(l.gam.cite || '') + ' · antenne ' + E(l.gam.ant || '') + (l.gam.cl ? ' · classe ' + E(l.gam.cl) : '') + '</span>' : '') + (t ? '<br>Route vers la base la plus proche : <b>' + Math.round(t) + ' min</b>' : '') + (g && g.n ? '<br><i>' + E(g.n) + '</i>' : ''); }
   function draw() {
     if (!$('dcM')) return;
     gC.clearLayers(); gR.clearLayers(); if (G.heat) { CARTE.removeLayer(G.heat); G.heat = null; }
@@ -4582,7 +4593,7 @@ function carte(W0, W1) {
           var mB = Math.round(Math.max.apply(0, rB.filter(function (v) { return v < 1e8; }))), moyB = Math.round(D.reduce(function (s, d, i) { return s + rB[i] * d.w; }, 0) / e.tot);
           R.innerHTML = '<b style="color:#ffd60a">★ Nouvelle base : près de ' + E(adr) + '</b><table class="res" style="border-collapse:collapse;margin-top:6px"><tr><td></td><td><b>Bruay seule</b></td><td><b>Bruay + ★</b></td></tr><tr><td>Logts ≤ ' + T + ' min</td><td>' + e.okB + ' (' + pc(e.okB) + ')</td><td><b style="color:#3ddc7a">' + e.ok + ' (' + pc(e.ok) + ')</b></td></tr><tr><td>Temps max</td><td>' + mB + ' min</td><td>' + Math.round(e.mx) + ' min</td></tr><tr><td>Temps moyen</td><td>' + moyB + ' min</td><td>' + Math.round(e.moy) + ' min</td></tr></table>' +
             '<div style="margin-top:6px">' + nB[0] + ' logements vers Bruay (vert), ' + nB[1] + ' vers la nouvelle base (jaune).</div>' +
-            (rest.length ? '<div style="color:#ff6b6b;margin-top:4px">' + (e.tot - e.ok) + ' logement(s) au-delà de ' + T + ' min (rouge) : ' + E(Array.from(new Set(rest.map(function (d) { return d.v; }))).join(', ')) + '.</div>' : '<div style="color:#3ddc7a;margin-top:4px">✔ 100 % des logements cochés à ≤ ' + T + ' min d\'une base.</div>') +
+            (rest.length ? '<div style="color:#ff6b6b;margin-top:4px">' + (e.tot - e.ok) + ' logement(s) au-delà de ' + T + ' min (rouge) : ' + E(Array.from(new Set([].concat.apply([], rest.map(function (d) { return d.v.split(', '); })))).join(', ')) + '.</div>' : '<div style="color:#3ddc7a;margin-top:4px">✔ 100 % des logements cochés à ≤ ' + T + ' min d\'une base.</div>') +
             '<div class="nt" style="margin-top:4px">' + (C.length - 1) + ' + 25 emplacements testés, ' + D.length + ' secteurs pondérés par le nombre de logements, temps OSRM. Recalcul à chaque ouverture : la position suit l\'avancement (VTS faites exclues par défaut).</div>';
           try { upsert('params', { id: 'baseDechets2', v: { la: op.c.la, lo: op.c.lo, adr: adr, seuil: T, ok: e.ok, tot: e.tot, le: Date.now() } }); } catch (x2) { }
           draw();
@@ -4603,8 +4614,8 @@ function carte(W0, W1) {
   var vus = {}, todo = G.L.filter(function (l) { var k = keyOf(l); if (GEO[k] || vus[k]) return false; vus[k] = 1; return true; }), fait = 0, err = 0, tot = todo.length, i = 0;
   var maj = function () { if (!$('dgs')) return; $('dgs').textContent = tot ? 'Localisation des adresses (IGN) : ' + fait + ' / ' + tot + (err ? ' · ' + err + ' erreur(s) réseau' : '') : 'Adresses déjà localisées (mémoire).'; $('dpg').style.width = (tot ? fait / tot * 100 : 100) + '%'; };
   maj();
-  var w = function () { if (i >= todo.length || !$('dcM')) return Promise.resolve(); var l = todo[i++]; return geocode(l).then(function (r) { GEO[keyOf(l)] = r; }).catch(function () { err++; }).then(function () { fait++; if (fait % 30 === 0) { geoSave(false); maj(); draw(); } return w(); }); };
-  Promise.all([w(), w(), w(), w(), w(), w()]).then(function () { if (!$('dcM')) return; geoSave(tot > 0); maj(); var Gs = G.L.filter(gp); if (tot && Gs.length) CARTE.fitBounds(LL.latLngBounds(Gs.map(function (l) { var g = gp(l); return [g.la, g.lo]; }).concat([[B.la, B.lo]])).pad(.05)); draw(); optimiser(); });
+  var w = function () { if (i >= todo.length || !$('dcM')) return Promise.resolve(); var l = todo[i++]; return geocode(l).then(function (r) { GEO[keyOf(l)] = r; }).catch(function () { err++; }).then(function () { fait++; if (fait % 30 === 0) { geoSave(false); maj(); } if (fait % 300 === 0) draw(); return w(); }); };
+  Promise.all([w(), w(), w(), w(), w(), w(), w(), w()]).then(function () { if (!$('dcM')) return; geoSave(tot > 0); maj(); var Gs = G.L.filter(gp); if (tot && Gs.length) CARTE.fitBounds(LL.latLngBounds(Gs.map(function (l) { var g = gp(l); return [g.la, g.lo]; }).concat([[B.la, B.lo]])).pad(.05)); draw(); optimiser(); });
 }
 (window.EVX_READY || Promise.resolve()).then(function () {
   (function reg() { if (typeof routes === 'undefined') return setTimeout(reg, 300); routes.dechets = page; if (/^#\/dechets$/.test(location.hash) && typeof render === 'function') render(); })();
@@ -4872,4 +4883,158 @@ function page() {
   (function grp() { var O = window.EvoludOptions; if (!O || !O.GROUPES) return setTimeout(grp, 500); if (O.GROUPES.__plx) return; O.GROUPES.__plx = 1;
     var g = O.GROUPES.filter(function (x) { return /Pilotage/.test(x[0]); })[0] || O.GROUPES[0]; g[1].unshift(['#/planification', '🚆', 'Planification', 'logiciel de planification sur mesure : chemin de fer, équipes, simulateur']); })();
 });
+})();
+
+/* Évolud – v6.55 · 🚫 Planning chemin de fer retiré (Saïd 04/12 : « ça sert à rien ») · fait par Saïd OUFQIR
+ * - #/geotemp (et les anciens #/planif, #/plangen, #/charge, #/finvts qui y menaient) renvoient vers 🚆 Planification (#/planification).
+ * - La synchro du planning Excel, qui était sur cet écran, a maintenant son propre écran : #/syncxl (mêmes boutons, même code outils.js).
+ * - Les liens « 🚆 Chemin de fer » sont retirés des écrans ; l'entrée du menu Options est remplacée par « 🔄 Synchroniser le planning Excel ».
+ * Le code du chemin de fer reste dans outils.js (rien n'est supprimé), il n'est simplement plus affiché.
+ */
+(function () {
+'use strict';
+if (window.__evSansCdf) return; window.__evSansCdf = 1;
+function pageSync() {
+  try { title('🔄 Planning Excel'); } catch (e) { }
+  var box = ''; try { box = typeof xldBox === 'function' ? xldBox() : ''; } catch (e) { box = ''; }
+  var app = document.getElementById('app'); if (!app) return;
+  app.innerHTML = '<div class="card" style="border-left:5px solid #2e7d32"><h3>🔄 Synchroniser le planning Excel</h3>' +
+    '<div class="small mut">Le planning chemin de fer est retiré : le planning se fait maintenant dans <a href="#/monplanning">🚆 Planification</a>. ' +
+    'La synchro du fichier Excel (VTE de l\'appli → fichier, puis fichier → appli) reste ici.</div>' +
+    (box || '<div class="small" style="color:#c0581b;margin-top:8px">Module de synchro indisponible : rouvre l\'appli.</div>') + '</div>';
+  try { if (typeof xldBind === 'function') xldBind(); } catch (e) { }
+}
+function nettoie() { try { [].forEach.call(document.querySelectorAll('a[href^="#/geotemp"]'), function (a) { a.remove(); }); } catch (e) { } }
+(window.EVX_READY || Promise.resolve()).then(function () {
+  var t = 0;
+  (function reg() {
+    if (typeof routes === 'undefined' || (!routes.planification && t++ < 40)) return setTimeout(reg, 300);
+    routes.syncxl = pageSync;
+    if (routes.planification) routes.monplanning = routes.planification;   /* outils.js (planNet) efface tout lien commençant par « #/planif » : c'est pour ça que 🚆 Planification n'apparaissait pas. Les liens passent par #/monplanning. */
+    var vers = function () { return go(routes.planification ? '#/planification' : '#/syncxl'); };
+    routes.geotemp = vers; ['planif', 'plangen', 'charge', 'finvts'].forEach(function (r) { routes[r] = vers; });
+    if (/^#\/(geotemp|syncxl|planif|plangen|charge|finvts)\b/.test(location.hash) && typeof render === 'function') render();
+  })();
+  (function grp() { var O = window.EvoludOptions; if (!O || !O.GROUPES) return setTimeout(grp, 500); if (O.GROUPES.__cdf) return; O.GROUPES.__cdf = 1;
+    O.GROUPES.forEach(function (g) { g[1].forEach(function (x, i) { if (x[0] === '#/geotemp') g[1][i] = ['#/syncxl', '🔄', 'Synchroniser le planning Excel', 'import et mise à jour du fichier']; });
+      for (var i = g[1].length - 1; i >= 0; i--) if (/^#\/(plangen|planif|charge|finvts)$/.test(g[1][i][0])) g[1].splice(i, 1);
+      if (/Planning/.test(g[0]) && !g[1].some(function (x) { return x[0] === '#/planification'; })) g[1].unshift(['#/planification', '🚆', 'Planification', 'mon logiciel de planning : équipes, chemin de fer, simulateur']);
+      g[1].forEach(function (x, i) { if (x[0] === '#/planification') g[1][i] = ['#/monplanning'].concat(x.slice(1)); }); }); })();
+  try { if (window.ACTIONS) for (var i = ACTIONS.length - 1; i >= 0; i--) if (ACTIONS[i] && /^#\/geotemp/.test(ACTIONS[i][1] || '')) ACTIONS.splice(i, 1); } catch (e) { }
+  try { var mo = new MutationObserver(function () { if (document.querySelector('a[href^="#/geotemp"]')) nettoie(); }); var a = document.getElementById('app'); if (a) mo.observe(a, { childList: true, subtree: true }); } catch (e) { }
+});
+window.EvoludSansCdf = { pageSync: pageSync };
+})();
+
+/* Évolud – v6.56 · ⚡ Appli stable et rapide + accueil épuré · fait par Saïd OUFQIR
+ * Saïd (04/12) : « la page remonte seule, ça m'énerve… je veux quelque chose de stable et rapide ; quand je reviens en arrière ça doit être
+ * instantané ; supprime le micro ; la page d'accueil, il y a trop d'infos qui servent à rien ».
+ * Cause des remontées : la synchro automatique (toutes les minutes et toutes les 2 min) redessinait l'écran ouvert et le remettait en haut.
+ * 1. Synchro automatique : elle met les données à jour SANS redessiner l'écran. S'il y a du nouveau, une pastille
+ *    « 🔄 Nouvelles données » apparaît : on touche quand on veut. La synchro manuelle (⟳) redessine comme avant.
+ * 2. Retour arrière instantané : l'écran quitté est gardé tel quel (10 min max, tant qu'aucune donnée n'a changé) et remis
+ *    d'un coup, à la même position. Sinon l'écran est recalculé et on revient à la position où l'on était.
+ *    Pas gardés : VTE, fiches tâches, Planification, carte (ils se recalculent).
+ * 3. Les deux anciens « gardiens de position » v6.46 sont coupés (ils se battaient avec la page).
+ * 4. Micro flottant retiré. 5. Accueil épuré : raccourcis essentiels seulement (le reste reste dans 🧰 Options et Plus).
+ */
+(function () {
+'use strict';
+if (window.__evRapide) return; window.__evRapide = 1;
+var VER = 1, CACHE = {}, Y = {}, HIST = [location.hash || '#/home'], ONE = null, geste = 0;
+var st = document.createElement('style');
+st.textContent = '#v6mic{display:none!important}' +
+  'body.evH #app>*:not(#evHome){display:none!important}' +
+  '#evHome{padding:4px 2px 18px}#evHome .hh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:6px 4px 14px}#evHome .hh b{font-size:20px}#evHome .hh span{color:#667;font-size:13px}' +
+  '#evHome .gr{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}@media(min-width:760px){#evHome .gr{grid-template-columns:repeat(4,1fr)}}' +
+  '#evHome a.t{display:flex;flex-direction:column;gap:4px;background:#fff;border-radius:14px;padding:14px;text-decoration:none;color:#1F3864;box-shadow:0 1px 4px rgba(0,0,0,.08);border-left:5px solid #2F5597;min-height:84px}' +
+  '#evHome a.t i{font-style:normal;font-size:26px;line-height:1}#evHome a.t b{font-size:15px}#evHome a.t small{color:#667;font-size:12px}#evHome a.t:active{transform:scale(.97)}' +
+  '#evNew{position:fixed;left:50%;transform:translateX(-50%);top:calc(70px + env(safe-area-inset-top));z-index:95;background:#1F3864;color:#fff;border:0;border-radius:99px;padding:9px 16px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.3);display:none}';
+document.head.appendChild(st);
+['touchstart', 'wheel', 'keydown', 'mousedown'].forEach(function (e) { window.addEventListener(e, function () { geste = Date.now(); }, { passive: true, capture: true }); });
+var action = 0; ['click', 'change', 'input'].forEach(function (e) { document.addEventListener(e, function (ev) { var t = ev.target; if (!(t && t.closest && t.closest('a[href^="#/"]'))) action = Date.now(); }, true); });
+var appEl = function () { return document.getElementById('app'); };
+var cle = function (h) { return String(h || '#/home').split('?')[0] === '#/' ? '#/home' : (h || '#/home'); };
+
+/* ---------- 1. synchro automatique sans redessin ---------- */
+function sig() { var n = 0, m = 0; try { Object.keys(DB).forEach(function (c) { if (c === 'meta') return; var o = DB[c] || {}; for (var k in o) { n++; var u = o[k] && o[k].updatedAt || 0; if (u > m) m = u; } }); } catch (e) { } return n + ':' + m; }
+function pastille() { var b = document.getElementById('evNew'); if (!b) { b = document.createElement('button'); b.id = 'evNew'; b.textContent = '🔄 Nouvelles données · toucher pour afficher'; document.body.appendChild(b);
+  b.onclick = function () { b.style.display = 'none'; CACHE = {}; try { render(); } catch (e) { } }; } b.style.display = 'block'; }
+function brancherSync() {
+  if (typeof window.sync !== 'function' || window.sync.__ev) return;
+  var s0 = window.sync, w = function (manuel) { var a = sig(), self = this, args = arguments;
+    return Promise.resolve(s0.apply(self, args)).then(function (r) { if (sig() !== a) { VER++; if (!manuel) pastille(); } if (manuel) { var b = document.getElementById('evNew'); if (b) b.style.display = 'none'; } return r; }); };
+  w.__ev = 1; window.sync = w;
+  try { window.editing = function () { return true; }; } catch (e) { }   // la synchro auto ne redessine plus jamais l'écran ouvert
+  if (typeof window.upsert === 'function' && !window.upsert.__ev) { var u0 = window.upsert; window.upsert = function () { if (Date.now() - action < 3000) VER++; return u0.apply(this, arguments); };   /* seules les modifs faites par l'utilisateur périment les écrans gardés */ window.upsert.__ev = 1; }
+}
+
+/* ---------- 2. retour arrière instantané ---------- */
+var gardable = function (h) { var a = appEl(); return a && a.firstChild && !/^#\/(vte|tache|setup|planification|monplanning|dechets|options\?perso)/.test(h) && !a.querySelector('iframe,.leaflet-container,input:focus,textarea:focus'); };
+window.addEventListener('popstate', function () {
+  var prev = HIST[HIST.length - 1], next = cle(location.hash);
+  if (prev === next) return;
+  Y[prev] = window.scrollY;
+  var a = appEl();
+  if (a && gardable(prev)) { var f = document.createDocumentFragment(); while (a.firstChild) f.appendChild(a.firstChild);
+    [].forEach.call(f.querySelectorAll('.signature'), function (x) { x.remove(); });
+    var t = document.getElementById('title'); CACHE[prev] = { f: f, t: t ? t.textContent : '', d: Date.now(), v: VER };
+    var K = Object.keys(CACHE); if (K.length > 10) K.sort(function (x, y) { return CACHE[x].d - CACHE[y].d; }).slice(0, K.length - 10).forEach(function (k) { delete CACHE[k]; }); }
+  var retour = HIST.length > 1 && HIST[HIST.length - 2] === next;
+  if (retour) HIST.pop(); else { HIST.push(next); if (HIST.length > 40) HIST.shift(); }
+  window.__evRetour = retour ? next : null;
+  var c = CACHE[next];
+  if (retour && c && c.v === VER && Date.now() - c.d < 600000 && typeof routes !== 'undefined') {
+    var p0 = next.slice(2).split(/[/?]/)[0], k = routes[p0] ? p0 : 'home', orig = routes[k];
+    if (typeof orig === 'function') { ONE = { k: k, o: orig };
+      routes[k] = function () { routes[k] = orig; ONE = null; var a2 = appEl(); if (a2) a2.appendChild(c.f); delete CACHE[next];
+        try { if (c.t) title(c.t); } catch (e) { } }; }
+  } else if (c) delete CACHE[next];
+}, true);
+window.addEventListener('hashchange', function () {
+  if (ONE) { routes[ONE.k] = ONE.o; ONE = null; }
+  var h = cle(location.hash); accueil();
+  if (window.__evRetour === h && Y[h] > 0) { var y = Y[h], t0 = Date.now(), n = 0;
+    (function poser() { if (geste > t0 || location.hash !== h && cle(location.hash) !== h) return; var max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      window.scrollTo(0, Math.min(y, max)); if (Math.abs(window.scrollY - y) > 4 && ++n < 25) setTimeout(poser, 60); })();
+  }
+  window.__evRetour = null;
+});
+
+/* ---------- 5. accueil épuré ---------- */
+var TUILES = [['#/logements', '🏘️', 'Logements', 'fiches, VTE, statut'], ['#/taches', '🛠️', 'Tâches', ''], ['#/monplanning', '🚆', 'Planification', 'mon planning'],
+  ['#/gamma', '📤', 'Gamma', 'dépôts'], ['#/graphes', '📈', 'Graphiques', 'VTE / VTS'], ['#/dechets', '🗺️', 'Carte', 'chantiers & déchets'],
+  ['#/direction', '🏢', 'Vue direction', 'en 1 clic'], ['#/options', '🧰', 'Tout le reste', 'Options']];
+var surAccueil = function () { return /^#\/(home)?(\?|$)/.test(location.hash || '#/home'); };
+var roleOk = function () { try { return ME && ME.role !== 'ouvrier' && ME.role !== 'direction'; } catch (e) { return false; } };
+function accueil() {
+  var on = surAccueil() && roleOk(); document.body.classList.toggle('evH', !!on);
+  if (!on) return; var a = appEl(); if (!a || document.getElementById('evHome')) return;
+  var nt = ''; try { var r = window.EvoludNbTaches && EvoludNbTaches.compter(); if (r) nt = r.n + ' à faire'; } catch (e) { }
+  var nom = ''; try { nom = ME.nom.split(' ')[0]; } catch (e) { }
+  var d = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  a.insertAdjacentHTML('afterbegin', '<div id="evHome"><div class="hh"><b>Bonjour ' + nom + '</b><span>' + d + '</span></div><div class="gr">' +
+    TUILES.map(function (x) {
+      return '<a class="t" href="' + x[0] + '"><i>' + x[1] + '</i><b>' + x[2] + '</b><small>' + (x[0] === '#/taches' ? nt : x[3]) + '</small></a>'; }).join('') + '</div></div>');
+}
+(window.EVX_READY || Promise.resolve()).then(function () {
+  brancherSync(); setTimeout(brancherSync, 3000); setTimeout(brancherSync, 9000);
+  accueil(); setTimeout(accueil, 800);
+  (function obs() { var a = appEl(); if (!a) return setTimeout(obs, 400); new MutationObserver(function () { if (surAccueil() && !document.getElementById('evHome')) accueil(); }).observe(a, { childList: true }); })();
+});
+/* ---------- 6. doublons (Saïd : « vérifie dans toute l'appli les doublons et supprime-les ») ----------
+ * Menus Plus et Options : un même écran n'apparaît plus qu'une fois (le 1er lien est gardé, les suivants retirés ;
+ * une carte qui ne contenait que ce lien est retirée aussi). Menu Options : même chose dans la liste des groupes. */
+var dbT = null;
+function dedoublonner() {
+  if (!/^#\/(plus|options)(\?|$)/.test(location.hash)) return; var a = appEl(); if (!a) return; var vu = {}, n = 0;
+  [].forEach.call(a.querySelectorAll('a[href^="#/"]'), function (x) { if (x.closest('table')) return; var h = cle(x.getAttribute('href').split('?')[0]); if (h === '#/home' || h === '#/plus') return;
+    if (!vu[h]) { vu[h] = 1; return; } var c = x.closest('.card'); if (c && c !== a && c.querySelectorAll('a[href^="#/"]').length === 1 && !c.querySelector('h3')) c.remove(); else x.remove(); n++; });
+  if (n) a.setAttribute('data-doublons', n);
+}
+(function grp() { var O = window.EvoludOptions; if (!O || !O.GROUPES) return setTimeout(grp, 700); setTimeout(function () { var vu = {};
+  O.GROUPES.forEach(function (g) { for (var i = 0; i < g[1].length; i++) { var h = g[1][i][0].split('?')[0]; if (vu[h]) { g[1].splice(i, 1); i--; } else vu[h] = 1; } }); }, 2500); })();
+(function obs2() { var a = appEl(); if (!a) return setTimeout(obs2, 400); new MutationObserver(function () { clearTimeout(dbT); dbT = setTimeout(dedoublonner, 120); }).observe(a, { childList: true, subtree: true }); })();
+window.addEventListener('hashchange', function () { setTimeout(dedoublonner, 200); });
+window.EvoludRapide = { dedoublonner: dedoublonner, cache: function () { return Object.keys(CACHE); }, ver: function () { return VER; } };
 })();
