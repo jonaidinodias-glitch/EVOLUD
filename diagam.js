@@ -5082,3 +5082,490 @@ function dedoublonner() {
 window.addEventListener('hashchange', function () { setTimeout(dedoublonner, 200); });
 window.EvoludRapide = { dedoublonner: dedoublonner, cache: function () { return Object.keys(CACHE); }, ver: function () { return VER; } };
 })();
+
+/* Évolud – v6.56 · 👥 Qui se connecte à l'appli · fait par Saïd OUFQIR
+ * Saïd (04/12) : « je souhaiterais savoir qui se connecte sur l'appli ».
+ * Chaque téléphone / PC connecté envoie, par la synchro habituelle (params « pres_<utilisateur> », rien à changer côté serveur) :
+ * nom, rôle, code de l'appareil, type d'appareil, dernière activité, écran ouvert, version, et l'historique de ses 30 dernières ouvertures.
+ * Écran #/connexions (conducteur / direction modification) : en ligne maintenant, aujourd'hui, plus ancien.
+ * Ne remonte que pour les appareils qui ont la v6.56 ; hors réseau, l'info part à la synchro suivante.
+ */
+(function () {
+'use strict';
+if (window.__evPres) return; window.__evPres = 1;
+var DER = 0;
+var appareil = function () { var u = navigator.userAgent || ''; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'PC Windows' : /Mac/.test(u) ? 'Mac' : 'Autre'; };
+var ecran = function () { return String(location.hash || '#/home').split('?')[0].replace(/\/\d{5,}.*$/, '/…'); };
+function signaler(force) {
+  try {
+    if (typeof ME === 'undefined' || !ME || !ME.id || typeof upsert !== 'function' || !DB.params) return;
+    var now = Date.now(); if (!force && now - DER < 120000) return; DER = now;
+    var id = 'pres_' + ME.id, old = (DB.params[id] && DB.params[id].v) || {}, h = Array.isArray(old.h) ? old.h.slice() : [];
+    var dev = ''; try { dev = devCode(); } catch (e) { }
+    var nouvelle = !old.t || now - old.t > 30 * 60000 || old.d !== dev;
+    if (nouvelle) { h.unshift([now, dev, appareil()]); h = h.slice(0, 30); }
+    var ver = ''; try { ver = typeof APPVER !== 'undefined' ? APPVER : ''; } catch (e) { }
+    upsert('params', { id: id, v: { n: ME.nom || '', r: ME.role || '', d: dev, a: appareil(), t: now, s: ecran(), ver: ver, h: h } }, !force);   // silencieux : part avec la synchro suivante (pas de synchro en plus), sauf à l'ouverture
+  } catch (e) { }
+}
+var fmt = function (t) { var d = new Date(t), j = new Date(); var hm = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === j.toDateString()) return 'aujourd\'hui ' + hm; var hier = new Date(j - 864e5); if (d.toDateString() === hier.toDateString()) return 'hier ' + hm;
+  return d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' ' + hm; };
+var depuis = function (t) { var m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'à l\'instant' : m < 60 ? 'il y a ' + m + ' min' : m < 1440 ? 'il y a ' + Math.round(m / 60) + ' h' : 'il y a ' + Math.round(m / 1440) + ' j'; };
+var e = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+function page() {
+  try { if (!(typeof can === 'function' && can('conducteur'))) return go('#/home'); } catch (x) { }
+  try { title('👥 Connexions'); } catch (x) { }
+  signaler(true);
+  var L = []; try { Object.keys(DB.params).forEach(function (k) { var p = DB.params[k]; if (/^pres_/.test(k) && p && !p.deleted && p.v && p.v.t) L.push(p.v); }); } catch (x) { }
+  L.sort(function (a, b) { return b.t - a.t; });
+  var now = Date.now(), en = L.filter(function (x) { return now - x.t < 5 * 60000; }), auj = L.filter(function (x) { return now - x.t >= 5 * 60000 && new Date(x.t).toDateString() === new Date().toDateString(); }), av = L.filter(function (x) { return en.indexOf(x) < 0 && auj.indexOf(x) < 0; });
+  var R = (typeof ROLES !== 'undefined' && ROLES) || {};
+  var sem = function (x) { return (x.h || []).filter(function (s) { return now - s[0] < 7 * 864e5; }).length; };
+  var ligne = function (x, pt) { return '<details style="border-top:1px solid #eee;padding:8px 2px"><summary style="cursor:pointer;list-style:none;display:flex;gap:10px;align-items:center">' +
+    '<span style="font-size:13px">' + pt + '</span><span style="flex:1"><b>' + e(x.n) + '</b> <span class="small mut">' + e(R[x.r] || x.r) + '</span><br><span class="small mut">' + e(x.a || '') + (x.d ? ' · appareil ' + e(x.d) : '') + ' · ' + depuis(x.t) + ' · écran ' + e(x.s || '') + '</span></span>' +
+    '<span class="small" style="white-space:nowrap">' + sem(x) + ' ouv. / 7 j</span></summary>' +
+    '<div class="small" style="margin:6px 0 0 24px">' + ((x.h || []).length ? (x.h || []).map(function (s) { return '• ' + fmt(s[0]) + ' — ' + e(s[2] || '') + (s[1] ? ' (' + e(s[1]) + ')' : ''); }).join('<br>') : 'pas encore d\'historique') + '</div></details>'; };
+  var bloc = function (t, A, pt) { return A.length ? '<div class="card"><h3>' + t + ' (' + A.length + ')</h3>' + A.map(function (x) { return ligne(x, pt); }).join('') + '</div>' : ''; };
+  var app = document.getElementById('app'); if (!app) return;
+  app.innerHTML = '<div class="card" style="border-left:5px solid #2F5597"><h3>👥 Qui se connecte à l\'appli</h3><div class="small mut">Chaque personne apparaît dès qu\'elle ouvre l\'appli (version 6.56 ou plus récente). « En ligne » = actif depuis moins de 5 minutes. Touchez une ligne pour voir ses dernières ouvertures. Mise à jour à chaque synchro.</div></div>' +
+    (L.length ? bloc('🟢 En ligne maintenant', en, '🟢') + bloc('🟡 Aujourd\'hui', auj, '🟡') + bloc('⚪ Avant aujourd\'hui', av, '⚪') : '<div class="card small mut">Personne n\'a encore été vu : la liste se remplit dès que chacun aura ouvert la nouvelle version.</div>');
+}
+(window.EVX_READY || Promise.resolve()).then(function () {
+  (function reg() { if (typeof routes === 'undefined') return setTimeout(reg, 300); routes.connexions = page; if (/^#\/connexions/.test(location.hash) && typeof render === 'function') render(); })();
+  setTimeout(function () { signaler(true); }, 4000);
+  setInterval(function () { if (!document.hidden) signaler(false); }, 60000);
+  window.addEventListener('hashchange', function () { signaler(false); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) signaler(false); });
+  (function grp() { var O = window.EvoludOptions; if (!O || !O.GROUPES) return setTimeout(grp, 500); if (O.GROUPES.__pres) return; O.GROUPES.__pres = 1;
+    var g = O.GROUPES.filter(function (x) { return /Pilotage/.test(x[0]); })[0] || O.GROUPES[0]; g[1].push(['#/connexions', '👥', 'Qui se connecte', 'en ligne, aujourd\'hui, historique']); })();
+});
+window.EvoludPresence = { signaler: signaler };
+})();
+
+/* Évolud – v6.57 · 🛰️ PLANIFICATION « Mission Control » (v2) · fait par Saïd OUFQIR
+ * Demande de Saïd (04/12) : « planning pas assez pertinent ; on ne sait pas comment il marche ; pas de visibilité jour / mois / année ;
+ * pas assez interactif ; on doit pouvoir appeler les locataires pour planifier, prendre les RDV pendant les VTE ; placer toutes les tâches
+ * restantes d'Évolud 1 avec 2 équipes + 1 équipe menuiserie BBNE et savoir comment ne pas dériver ; digne de la NASA ».
+ * Enchaînement d'un logement (règle de Saïd) :
+ *   J0 BBNE démarre (trappes, rampants, dégagement, GC…) · VMC GDS pendant l'intervention BBNE (même jour) ·
+ *   soufflage ISOWECK le surlendemain (J+2, sinon J+3…) · menuiseries dans la foulée (BBNE PE / portes + GROSFILEX MEXT le même jour).
+ * Données : planning Excel synchronisé (XLD : statut, prestations restantes « non », RDV déjà posés dans l'onglet Planning, contacts locataires),
+ * délais de l'appli (finOf / PDC.info), cadences de l'onglet « Cadence » (jours par prestation).
+ * Ce qui est déjà posé dans l'Excel et les RDV confirmés dans l'appli sont FIGÉS ; le moteur place le reste autour.
+ * Les logements en attente de diag et ceux sans VTE sont « projetés » au rythme réglé (diags reçus / semaine, VTE / semaine).
+ * Réglages, RDV confirmés, appels : params « plan2 » (partagés par la synchro). Ancienne version : #/planifclassique.
+ */
+(function () {
+'use strict';
+if (window.__evPlan2) return; window.__evPlan2 = 1;
+
+/* ================= outils ================= */
+var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+var iso = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+var D = function (s) { var p = String(s).slice(0, 10).split('-'); return new Date(+p[0], +p[1] - 1, +p[2], 12); };
+var addD = function (s, n) { var d = D(s); d.setDate(d.getDate() + n); return iso(d); };
+var TODAY = function () { return iso(new Date()); };
+var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var JS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'], MS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'], ML = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+var fd = function (s) { if (!s) return '—'; var d = D(s); return pad(d.getDate()) + '/' + pad(d.getMonth() + 1); };
+var fdl = function (s) { if (!s) return '—'; var d = D(s); return JS[d.getDay()] + ' ' + d.getDate() + ' ' + MS[d.getMonth()]; };
+var fdy = function (s) { if (!s) return '—'; var d = D(s); return d.getDate() + ' ' + ML[d.getMonth()] + ' ' + d.getFullYear(); };
+function paques(y) { var a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1; return iso(new Date(y, mo - 1, da, 12)); }
+var FER = {}; function feries(y) { if (FER[y]) return FER[y]; var e = paques(y), s = {}; [y + '-01-01', y + '-05-01', y + '-05-08', y + '-07-14', y + '-08-15', y + '-11-01', y + '-11-11', y + '-12-25', addD(e, 1), addD(e, 39), addD(e, 50)].forEach(function (x) { s[x] = 1; }); return FER[y] = s; }
+
+/* ================= réglages partagés ================= */
+var DEF = { tce: 2, men: 1, vmcCap: 3, soufCap: 3, mextCap: 2, diagSem: 8, vteSem: 5, apTce: 14, apMen: 60, ferm: [['2026-12-24', '2027-01-01']], penJour: 0 };
+var P = function () { try { var p = DB.params.plan2; return p && !p.deleted && p.v ? p.v : {}; } catch (e) { return {}; } };
+var CFG = function () { var c = Object.assign({}, DEF, P().cfg || {}); return c; };
+var PINS = function () { return P().pins || {}; };
+var CALLS = function () { return P().calls || {}; };
+function sauver(patch, msg) {
+  var v = Object.assign({}, P(), patch, { le: Date.now(), par: (window.ME && ME.nom) || '' });
+  try { upsert('params', { id: 'plan2', v: v }); } catch (e) { }
+  if (msg) toastP(msg); CACHE = null;
+}
+var SIM = null;   // réglages du simulateur (non enregistrés)
+
+/* ================= cadences & familles (onglet « Cadence » du planning) ================= */
+var CAD = { 'PE': 1, 'MEXT': 2, 'Création trappes BP': .125, 'Création trappes BS': .125, 'Rampant escalier': .75, 'Rampant comble': .75, 'Dégagement': .25, 'Plafond droit BS': .5, 'Murs froids': .5,
+  'Détalonnage': .0625, 'GC': .0625, 'Instal VMR': .25, 'Instal VMC': .25, 'Rempl VMC': .25, 'Soufflage BP': .25, 'Soufflage BS': .25, 'PORTE BS': .5, 'PORTE FENETRE': 1, 'VELUX': 1 };
+var fam = function (p) { var s = String(p || ''); if (/souffl/i.test(s)) return 'souf'; if (/\bvm[cr]\b/i.test(s)) return 'vmc'; if (/^\s*mext\s*$/i.test(s)) return 'mext'; if (/velux/i.test(s)) return 'velux';
+  if (/^(PE|PORTE BS|PORTE FENETRE)$/i.test(s.trim())) return 'men'; return 'bbne'; };
+var cad = function (p) { return CAD[p] != null ? CAD[p] : (/main courante|porte int|garde corps|plomberie|d[ée]barras/i.test(p) ? .25 : /plafond|plancher/i.test(p) ? .5 : .125); };
+var FAMN = { bbne: 'BBNE travaux', vmc: 'VMC · GDS', souf: 'Soufflage · ISOWECK', men: 'Menuiserie BBNE', mext: 'MEXT · GROSFILEX', velux: 'Velux · ATS', autre: 'Autre entreprise' };
+var FAMC = { bbne: '#3B82F6', vmc: '#22C55E', souf: '#F59E0B', men: '#C9A227', mext: '#A855F7', velux: '#64748B', autre: '#64748B' };
+var lab2fam = function (l) { var s = String(l || '').toUpperCase(); if (/ISOWECK|ISOPLAST/.test(s)) return 'souf'; if (/GDS/.test(s)) return 'vmc'; if (/GROSFILEX/.test(s)) return 'mext'; if (/BBNE (PORTE|MEXT)/.test(s)) return 'men'; if (/BBNE/.test(s)) return 'bbne'; return 'autre'; };
+
+/* ================= données logement ================= */
+var X = function () { return typeof XLD !== 'undefined' ? XLD : (window.EVO_XLD || {}); };
+var lg = function (ug) { try { return log(ug) || {}; } catch (e) { return {}; } };
+function adresse(ug) { var l = lg(ug), s = (typeof SEEDMAP !== 'undefined' && SEEDMAP[ug]) || {}, g = (window.GAMMA || {})[ug] || {}; var a = String(l.a || s.a || g.a || '').trim(), v = String(l.v || s.v || g.v || '').replace(/^\d+\s*/, '').trim();
+  v = /bruay/i.test(v) ? 'Bruay' : /houdain/i.test(v) ? 'Houdain' : v.toLowerCase().replace(/(^|[\s-])\S/g, function (m) { return m.toUpperCase(); }); return { a: a, v: v, rue: a.replace(/^\d+\s*[A-Za-z]?\s*(bis|ter)?\s+/i, '').toLowerCase() }; }
+function vteDe(ug) { try { var M = window.__p2vte; if (!M || Date.now() - M.t > 60000) { M = { t: Date.now(), m: {} }; ((window.EvoludGraphes && EvoludGraphes.donnees().L) || []).forEach(function (o) { M.m[o.ug] = o.vte || ''; }); window.__p2vte = M; } return M.m[ug] || ''; } catch (e) { return ''; } }
+function delais(ug) { var r = {}; try { var i = window.PDC && PDC.info ? PDC.info(ug) : {}; r.limDem = i.limDem; r.limVTS = i.limVTS; } catch (e) { } try { var f = window.finOf ? finOf(ug) : {}; if (f.limVTS) { r.limDem = f.limDem; r.limVTS = f.limVTS; } r.waitDiag = !!f.waitDiag; } catch (e) { } return r; }
+
+function logements() {
+  var XX = X(), L = [], td = TODAY();
+  var add = function (ug, st, vte, todo, dp, bl, neu) {
+    var ad = adresse(ug), c = (XX.C || {})[ug] || [], dl = delais(ug), pf = (XX.P || {})[ug] || {}, fam0 = { bbne: [], vmc: [], souf: [], men: [], mext: [], velux: [] };
+    (todo || []).forEach(function (p) { fam0[fam(p)].push(p); });
+    var s = String(st || '').toUpperCase(), cat;
+    if (/^VTS/.test(s) || /VTS/.test(s) && !/PROG/.test(s)) cat = 'fini';
+    else if (/VTS.*PROG|PROGRAMM/.test(s)) cat = 'vts';
+    else if (/BLOQU/.test(s)) cat = 'bloque';
+    else if (!vte) cat = 'sansvte';
+    else if (/DIAG/.test(s) && !(XX.G || {})[ug]) cat = 'diag';
+    else if (!(todo || []).length && !(dp || []).length) cat = 'recep';
+    else cat = 'pret';
+    L.push({ ug: ug, a: ad.a, v: ad.v, rue: ad.rue, nom: c[0] || '', tel: c[1] || '', st: st || (vte ? '' : 'VTE à faire'), cat: cat, vte: vte, todo: todo || [], dp: dp || [], bl: bl || '', f: fam0,
+      lim: dl.limVTS || (vte ? addD(vte, 65) : ''), limDem: dl.limDem || '', fix: (pf.f || []).filter(function (x) { return x[0] >= td; }), demarre: !!pf.p, neu: !!neu });
+  };
+  Object.keys(XX.D || {}).forEach(function (ug) { var d = XX.D[ug], k = (XX.K || {})[ug] || [[], []], q = (XX.Q || {})[ug] || []; add(ug, d[0], vteDe(ug), k[0], k[1], q[0], 0); });
+  Object.keys(XX.N || {}).forEach(function (ug) { if ((XX.D || {})[ug]) return; var n = XX.N[ug]; add(ug, n[1], n[0] || vteDe(ug), n[4], n[5], n[7], 1); });
+  return L;
+}
+
+/* ================= moteur ================= */
+function moteur(cfgIn) {
+  var C = Object.assign({}, CFG(), cfgIn || {}), td = TODAY(), PIN = PINS();
+  var WD = [], WI = {}, d = td, fin = addD(td, 1100), ferm = C.ferm || [];
+  while (d <= fin) { var w = D(d).getDay(); if (w > 0 && w < 6 && !feries(+d.slice(0, 4))[d] && !ferm.some(function (f) { return d >= f[0] && d <= f[1]; })) { WI[d] = WD.length; WD.push(d); } d = addD(d, 1); }
+  var H = WD.length, idx = function (s) { if (!s || s <= WD[0]) return 0; var x = s; for (var k = 0; k < 12; k++) { if (WI[x] != null) return WI[x]; x = addD(x, 1); } return H - 1; };
+  var T = [], M = []; for (var i = 1; i <= C.tce; i++) T.push('Équipe ' + i); for (i = 1; i <= C.men; i++) M.push('Menuiserie ' + i);
+  var busy = {}; T.concat(M).forEach(function (t) { busy[t] = new Array(H); });
+  var cnt = { vmc: new Uint8Array(H), souf: new Uint8Array(H), mext: new Uint8Array(H) };
+  var L = logements(), J = [], warn = [];
+  var free = function (t, s, n) { var b = busy[t]; if (s + n > H) return false; for (var k = s; k < s + n; k++) if (b[k]) return false; return true; };
+  var mark = function (t, s, n, ug) { for (var k = s; k < s + n && k < H; k++) busy[t][k] = ug; };
+  var dur = function (P0) { var x = 0; P0.forEach(function (p) { x += cad(p); }); return x ? Math.max(1, Math.ceil(x - 0.01)) : 0; };
+  /* projections : diags et VTE au rythme réglé */
+  var diagQ = L.filter(function (l) { return l.cat === 'diag'; }).sort(function (a, b) { return String(a.vte).localeCompare(String(b.vte)); });
+  diagQ.forEach(function (l, i) { l.proj = WD[Math.min(H - 1, Math.floor(i / Math.max(.5, C.diagSem)) * 5 + 5)]; l.projTxt = 'diag projeté reçu le ' + fd(l.proj) + ' (rythme ' + C.diagSem + '/sem.)'; });
+  var vteQ = L.filter(function (l) { return l.cat === 'sansvte'; }).sort(function (a, b) { return String(a.ug).localeCompare(String(b.ug)); });
+  vteQ.forEach(function (l, i) { l.proj = WD[Math.min(H - 1, Math.floor(i / Math.max(.5, C.vteSem)) * 5 + 3)]; l.projTxt = 'VTE projetée le ' + fd(l.proj) + ' (rythme ' + C.vteSem + '/sem.)'; l.lim = addD(l.proj, 65); });
+  var moy = { bbne: ['Création trappes BP', 'Création trappes BS', 'Rampant escalier'], vmc: ['Instal VMC'], souf: ['Soufflage BP'], men: ['PE'], mext: [] };
+  L.forEach(function (l) {
+    if (l.cat === 'fini' || l.cat === 'vts') return;
+    var j = { l: l, ug: l.ug, steps: [], why: [], cat: l.cat, projete: l.cat === 'diag' || l.cat === 'sansvte' };
+    var F = l.cat === 'sansvte' && !l.todo.length ? moy : l.f;
+    j.dB = dur(F.bbne || []); j.vmc = (F.vmc || []).length > 0; j.souf = (F.souf || []).length > 0; j.dM = dur(F.men || []); j.mext = (F.mext || []).length > 0;
+    if (l.cat === 'sansvte' && !l.todo.length) j.why.push('Prestations pas encore connues (VTE à faire) : estimées sur un logement type (1 j BBNE + VMC + soufflage + PE).');
+    var base = l.cat === 'pret' ? td : l.proj || td;
+    j.e0 = idx(addD(base, 1)); if (l.vte && l.cat === 'pret') { var ap = idx(addD(l.vte, C.apTce)); if (ap > j.e0) { j.e0 = ap; j.why.push('Approvisionnement BBNE : pas avant le ' + fd(WD[ap]) + ' (VTE + ' + C.apTce + ' j).'); } }
+    if (l.cat === 'diag' || l.cat === 'sansvte') j.why.push('Projection : ' + l.projTxt + '.');
+    if (l.cat === 'bloque') { j.e0 = idx(addD(td, 20)); j.why.push('Bloqué (' + (l.bl || l.st) + ') : placé au plus tôt dans 4 semaines, à débloquer.'); }
+    j.eMen = idx(addD(l.vte || l.proj || td, C.apMen));
+    j.lim = l.lim; j.limI = l.lim ? idx(l.lim) : H - 1;
+    j.pin = PIN[l.ug] || null;
+    J.push(j);
+  });
+  /* 1. le figé : RDV de l'Excel + RDV confirmés dans l'appli */
+  J.forEach(function (j) {
+    var fx = j.l.fix || [];
+    fx.forEach(function (x) { var f = lab2fam(x[1]), k = idx(x[0]); if (WD[k] !== x[0]) return;
+      if (f === 'bbne') { var t = T.filter(function (t0) { return !busy[t0][k]; })[0]; if (!t) { warn.push('📅 Excel ' + fd(x[0]) + ' : plus de RDV BBNE que d\'équipes (' + j.l.a + ')'); t = T[0]; } busy[t][k] = j.ug; j.steps.push({ f: 'bbne', t: t, s: k, e: k, fx: 'excel', lab: x[1] }); }
+      else if (f === 'men') { var t2 = M.filter(function (t0) { return !busy[t0][k]; })[0]; if (!t2 && M.length) { warn.push('📅 Excel ' + fd(x[0]) + ' : 2 poses menuiserie le même jour (' + j.l.a + ')'); t2 = M[0]; } if (t2) busy[t2][k] = j.ug; j.steps.push({ f: 'men', t: t2 || 'Menuiserie', s: k, e: k, fx: 'excel', lab: x[1] }); }
+      else { if (cnt[f]) cnt[f][k]++; j.steps.push({ f: f, s: k, e: k, fx: 'excel', lab: x[1] }); } });
+    if (fx.length) j.why.push('RDV déjà posés dans le planning Excel : ' + fx.map(function (x) { return x[1] + ' le ' + fd(x[0]); }).join(', ') + ' → figés.');
+  });
+  /* 2. ordre : figés d'abord, puis échéance la plus proche, puis regroupement par rue */
+  J.sort(function (a, b) { var pa = a.pin ? 0 : 1, pb = b.pin ? 0 : 1; if (pa !== pb) return pa - pb; var ca = a.projete ? 1 : 0, cb = b.projete ? 1 : 0;
+    var wa = Math.floor(a.limI / 5), wb = Math.floor(b.limI / 5); if (wa !== wb) return wa - wb; if (ca !== cb) return ca - cb; return (a.l.v + a.l.rue).localeCompare(b.l.v + b.l.rue); });
+  var dernier = {};
+  J.forEach(function (j) {
+    var has = function (f) { return j.steps.some(function (s) { return s.f === f; }); };
+    var sB = -1, eB = -1, team = '';
+    /* BBNE travaux */
+    if (has('bbne')) { var bs = j.steps.filter(function (s) { return s.f === 'bbne'; }); sB = bs[0].s; eB = bs[bs.length - 1].e; team = bs[0].t; }
+    else if (j.dB) {
+      var best = null, s0 = j.e0;
+      if (j.pin && j.pin.d) { var pk = idx(j.pin.d), pt = j.pin.t && busy[j.pin.t] ? j.pin.t : T[0]; best = { t: pt, s: pk }; if (!free(pt, pk, j.dB)) warn.push('📌 RDV confirmé en conflit : ' + j.l.a + ' le ' + fd(j.pin.d)); j.why.push('RDV ' + (j.pin.c ? 'confirmé avec le locataire' : 'fixé') + ' le ' + fd(j.pin.d) + ' (' + pt + ').'); }
+      else T.forEach(function (t) { var s = s0; while (s < H && !(free(t, s, j.dB) && (!j.vmc || cnt.vmc[s] < C.vmcCap))) s++; if (s >= H) return;
+        var sc = s - (dernier[t] && dernier[t] === j.l.v + j.l.rue ? 1.5 : 0); if (!best || sc < best.sc) best = { t: t, s: s, sc: sc }; });
+      if (best) { mark(best.t, best.s, j.dB, j.ug); dernier[best.t] = j.l.v + j.l.rue; sB = best.s; eB = best.s + j.dB - 1; team = best.t;
+        j.steps.push({ f: 'bbne', t: best.t, s: sB, e: eB, prest: j.l.f.bbne });
+        if (!j.pin) { var raisons = []; if (best.s > s0) raisons.push('les équipes sont prises avant'); j.why.push('BBNE : ' + best.t + ' du ' + fd(WD[sB]) + (j.dB > 1 ? ' au ' + fd(WD[eB]) : '') + ' (' + j.dB + ' j selon cadence)' + (raisons.length ? ' — ' + raisons.join(', ') : ' — 1er créneau libre') + (best.sc < best.s ? ', même rue que le logement précédent de l\'équipe' : '') + '.'); } }
+      else warn.push('Aucune équipe disponible pour ' + j.l.a);
+    }
+    var ref = sB >= 0 ? sB : j.e0;
+    /* VMC pendant l'intervention BBNE */
+    if (j.vmc && !has('vmc')) { var v = ref; if (sB >= 0) { while (v <= eB && cnt.vmc[v] >= C.vmcCap) v++; if (v > eB) { v = eB + 1; while (v < H && cnt.vmc[v] >= C.vmcCap) v++; } } else while (v < H && cnt.vmc[v] >= C.vmcCap) v++;
+      cnt.vmc[v]++; j.steps.push({ f: 'vmc', s: v, e: v }); j.why.push('VMC GDS le ' + fd(WD[v]) + (sB >= 0 && v <= eB ? ' pendant l\'intervention BBNE' : ' (GDS complet les jours BBNE)') + '.'); }
+    var vm = j.steps.filter(function (s) { return s.f === 'vmc'; })[0];
+    /* soufflage J+2 (après VMC) */
+    if (j.souf && !has('souf')) { var u = Math.max(ref + 2, eB + 1, vm ? vm.s + 1 : 0); var u0 = u; while (u < H && cnt.souf[u] >= C.soufCap) u++; cnt.souf[u]++; j.steps.push({ f: 'souf', s: u, e: u });
+      j.why.push('Soufflage ISOWECK le ' + fd(WD[u]) + (u === u0 ? ' (J+2 après le démarrage BBNE' + (vm ? ', VMC faite)' : ')') : ' (ISOWECK complet avant)') + '.'); }
+    var so = j.steps.filter(function (s) { return s.f === 'souf'; })[0], apres = Math.max(so ? so.s + 1 : 0, eB + 1, ref);
+    /* menuiseries dans la foulée */
+    var mS = -1;
+    if (j.dM && !has('men') && M.length) { var m0 = Math.max(apres, j.eMen), bm = null; M.forEach(function (t) { var s = m0; while (s < H && !free(t, s, j.dM)) s++; if (s < H && (!bm || s < bm.s)) bm = { t: t, s: s }; });
+      if (bm) { mark(bm.t, bm.s, j.dM, j.ug); mS = bm.s; j.steps.push({ f: 'men', t: bm.t, s: bm.s, e: bm.s + j.dM - 1, prest: j.l.f.men });
+        var r2 = []; if (j.eMen > apres) r2.push('livraison des menuiseries attendue vers le ' + fd(WD[j.eMen]) + ' (VTE + ' + C.apMen + ' j)'); if (bm.s > m0) r2.push('équipe menuiserie occupée jusque-là (file d\'attente)');
+        j.why.push('Menuiserie BBNE (' + j.l.f.men.join(', ') + ') : ' + bm.t + ' le ' + fd(WD[bm.s]) + (r2.length ? ' — ' + r2.join(' ; ') : ' — dans la foulée du soufflage') + '.'); j.attMen = bm.s - apres; } }
+    else if (j.dM && !M.length) j.why.push('⚠️ Aucune équipe menuiserie réglée : PE / portes non planifiées.');
+    if (j.mext && !has('mext')) { var x0 = mS >= 0 ? mS : Math.max(apres, j.eMen), x = x0; while (x < H && cnt.mext[x] >= C.mextCap) x++; cnt.mext[x]++; j.steps.push({ f: 'mext', s: x, e: x });
+      j.why.push('MEXT GROSFILEX le ' + fd(WD[x]) + (x === mS ? ' (même jour que la menuiserie BBNE)' : '') + '.'); }
+    j.steps.sort(function (a, b) { return a.s - b.s; });
+    j.s = j.steps.length ? j.steps[0].s : -1; j.e = j.steps.reduce(function (m, s) { return Math.max(m, s.e); }, -1); j.team = team;
+    j.fin = j.e >= 0 ? WD[j.e] : ''; j.vtsDes = j.e >= 0 ? WD[Math.min(H - 1, j.e + 2)] : '';
+    j.retard = j.lim && j.vtsDes > j.lim ? Math.round((D(j.vtsDes) - D(j.lim)) / 864e5) : 0;
+    if (j.lim) j.why.push(j.retard ? '⛔ VTS possible le ' + fd(j.vtsDes) + ' : ' + j.retard + ' j après la limite du ' + fd(j.lim) + '.' : '✅ VTS possible le ' + fd(j.vtsDes) + ', limite le ' + fd(j.lim) + ' (marge ' + Math.round((D(j.lim) - D(j.vtsDes)) / 864e5) + ' j).');
+  });
+  /* indicateurs */
+  var R = { C: C, WD: WD, WI: WI, idx: idx, T: T, M: M, J: J, busy: busy, cnt: cnt, warn: warn, L: L, H: H };
+  R.fin = J.reduce(function (m, j) { return j.vtsDes > m ? j.vtsDes : m; }, td);
+  R.finReel = J.filter(function (j) { return !j.projete; }).reduce(function (m, j) { return j.vtsDes > m ? j.vtsDes : m; }, td);
+  R.retard = J.filter(function (j) { return j.retard > 0; }); R.retardReel = R.retard.filter(function (j) { return !j.projete; });
+  R.n = { fini: 0, vts: 0, pret: 0, diag: 0, sansvte: 0, bloque: 0, recep: 0 }; L.forEach(function (l) { R.n[l.cat] = (R.n[l.cat] || 0) + 1; });
+  var occ = function (Ts, w) { var n = 0, c = 0; Ts.forEach(function (t) { for (var k = w; k < w + 5 && k < H; k++) { c++; if (busy[t][k]) n++; } }); return c ? n / c : 0; };
+  R.charge = []; for (var wk = 0; wk < 26; wk++) R.charge.push({ d: WD[wk * 5], tce: occ(T, wk * 5), men: occ(M, wk * 5) });
+  /* file d'attente menuiserie : logements soufflés qui attendent leur pose */
+  R.fileMen = []; for (var w2 = 0; w2 < 52; w2++) { var k2 = w2 * 5; if (k2 >= H) break; R.fileMen.push({ d: WD[k2], n: J.filter(function (j) { var so2 = j.steps.filter(function (s) { return s.f === 'souf'; })[0], me = j.steps.filter(function (s) { return s.f === 'men'; })[0]; return so2 && me && so2.s <= k2 && me.s > k2; }).length }); }
+  R.finTce = T.reduce(function (m, t) { for (var k = H - 1; k >= 0; k--) if (busy[t][k]) return Math.max(m, k); return m; }, 0);
+  R.finMen = M.reduce(function (m, t) { for (var k = H - 1; k >= 0; k--) if (busy[t][k]) return Math.max(m, k); return m; }, 0);
+  R.goulot = M.length && R.finMen > R.finTce + 20 ? 'men' : R.finTce > R.finMen + 20 ? 'tce' : '';
+  return R;
+}
+var CACHE = null;
+function plan() { if (!CACHE || Date.now() - CACHE.t > 45000) CACHE = { t: Date.now(), R: moteur(SIM) }; return CACHE.R; }
+
+/* ================= interface ================= */
+var VUE = 'mission', JOUR = null, MOIS = null, FILTRE = '';
+var CSS = '#p2{--n:#0B1C2E;--n2:#12253A;--n3:#1A334D;--g:#C9A227;--g2:#E8D5A3;--bg:#0F172A;--s1:#1E293B;--s2:#273449;--l:#334155;--tx:#F1F5F9;--mu:#94A3B8;background:var(--bg);color:var(--tx);margin:-8px -8px 0;border-radius:14px;min-height:80vh;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:30px}' +
+  '#p2 *{box-sizing:border-box}#p2 a{color:var(--g2)}#p2 .hd{position:sticky;top:0;z-index:20;background:linear-gradient(90deg,var(--n),var(--n3));border-bottom:1px solid var(--l);padding:12px 14px 0;border-radius:14px 14px 0 0}' +
+  '#p2 .br{display:flex;align-items:center;gap:10px}#p2 .mk{width:36px;height:36px;border-radius:9px;background:var(--g);color:var(--n);display:grid;place-items:center;font-weight:900;font-size:19px;box-shadow:0 0 18px rgba(201,162,39,.45)}' +
+  '#p2 .br b{letter-spacing:.14em}#p2 .br small{display:block;color:var(--g2);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase}#p2 .live{margin-left:auto;font:12px ui-monospace,Menlo,monospace;color:var(--mu);display:flex;gap:6px;align-items:center}' +
+  '#p2 .dot{width:8px;height:8px;border-radius:50%;background:#22C55E;box-shadow:0 0 10px #22C55E;animation:p2p 2s infinite}@keyframes p2p{50%{opacity:.35}}' +
+  '#p2 nav{display:flex;gap:2px;overflow-x:auto;margin:10px -14px 0;padding:0 8px;scrollbar-width:none}#p2 nav::-webkit-scrollbar{display:none}' +
+  '#p2 nav button{background:none;border:0;border-bottom:3px solid transparent;color:var(--mu);padding:9px 11px;white-space:nowrap;font-weight:700;cursor:pointer;font-size:13.5px}#p2 nav button.on{color:var(--tx);border-bottom-color:var(--g)}' +
+  '#p2 main{padding:14px}#p2 h2,#p2 h3{font-size:15px;margin:0 0 10px;color:var(--tx)!important;background:none}#p2 .sub{color:var(--mu);font-size:12.5px;margin:-6px 0 12px}' +
+  '#p2 .card{background:var(--s1);border:1px solid var(--l);border-radius:12px;padding:13px;margin-bottom:12px}#p2 .g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:12px}#p2 .g2>.card{margin:0}' +
+  '#p2 .kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:9px;margin-bottom:12px}#p2 .k{background:var(--s1);border:1px solid var(--l);border-top:3px solid #3B82F6;border-radius:11px;padding:10px;animation:p2u .4s ease-out both}' +
+  '#p2 .k b{display:block;font:800 22px/1.1 ui-monospace,Menlo,monospace}#p2 .k span{font-size:11.5px;color:var(--mu)}#p2 .k.r{border-top-color:#EF4444}#p2 .k.r b{color:#FCA5A5}#p2 .k.a{border-top-color:#F59E0B}#p2 .k.g{border-top-color:#22C55E}#p2 .k.o{border-top-color:var(--g)}#p2 .k.o b{color:var(--g2)}' +
+  '@keyframes p2u{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}' +
+  '#p2 .hero{position:relative;overflow:hidden;border-radius:14px;padding:16px;background:radial-gradient(120% 140% at 0% 0%,#1d3b66 0%,#0B1C2E 55%),#0B1C2E;border:1px solid #23406a;margin-bottom:12px}' +
+  '#p2 .hero:after{content:"";position:absolute;right:-80px;top:-80px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,rgba(201,162,39,.35),transparent 65%)}' +
+  '#p2 .cd{font:800 34px/1 ui-monospace,Menlo,monospace;color:var(--g2);letter-spacing:.02em}#p2 .cdl{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--mu)}' +
+  '#p2 .btn{background:var(--s2);border:1px solid var(--l);color:var(--tx);border-radius:9px;padding:7px 12px;font-weight:700;cursor:pointer;min-height:36px;font-size:13px;text-decoration:none;display:inline-flex;align-items:center;gap:5px}#p2 .btn.p{background:var(--g);color:var(--n);border-color:var(--g)}#p2 .btn.s{min-height:30px;padding:4px 9px;font-size:12px}#p2 .btn.v{background:#14532d;border-color:#1f7a44;color:#bbf7d0}' +
+  '#p2 .tools{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-bottom:10px}#p2 input,#p2 select{background:var(--bg);color:var(--tx);border:1px solid var(--l);border-radius:8px;padding:6px 9px;min-height:34px;font:inherit}' +
+  '#p2 .lane{display:grid;grid-template-columns:118px 1fr;gap:8px;border-top:1px solid #26344a;padding:8px 0}#p2 .ln{font-size:12px;font-weight:800;color:var(--g2)}#p2 .ln small{display:block;color:var(--mu);font-weight:500}' +
+  '#p2 .jobs{display:flex;flex-wrap:wrap;gap:7px}#p2 .job{background:var(--s2);border:1px solid var(--l);border-left:4px solid #3B82F6;border-radius:9px;padding:7px 9px;min-width:180px;flex:1 1 200px;cursor:pointer}#p2 .job:hover{border-color:var(--mu)}' +
+  '#p2 .job b{font-size:13px}#p2 .job small{display:block;color:var(--mu);font-size:11.5px}#p2 .tg{display:inline-block;font-size:10.5px;font-weight:800;padding:1px 6px;border-radius:99px;margin-right:3px}' +
+  '#p2 .tx{background:#3b2f0b;color:#fcd34d}#p2 .tc{background:#14532d;color:#86efac}#p2 .tp{background:#1e3a8a;color:#93c5fd}#p2 .tr{background:#7f1d1d;color:#fecaca}' +
+  '#p2 .cal{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}#p2 .cal .h{font-size:11px;color:var(--mu);text-align:center;font-weight:700}#p2 .cl{background:var(--s1);border:1px solid var(--l);border-radius:9px;min-height:74px;padding:5px;cursor:pointer;font-size:11px;position:relative}' +
+  '#p2 .cl:hover{border-color:var(--g)}#p2 .cl .n{font-weight:800;font-size:12px}#p2 .cl.td{outline:2px solid var(--g)}#p2 .cl.off{opacity:.35;cursor:default}#p2 .cl .bar{height:4px;border-radius:2px;margin-top:3px}#p2 .cl i{font-style:normal;display:block;line-height:1.35}' +
+  '#p2 table{width:100%;border-collapse:collapse;font-size:12.5px}#p2 th{text-align:left;color:var(--mu);font-size:11px;text-transform:uppercase;letter-spacing:.04em;padding:6px;border-bottom:1px solid var(--l)}#p2 td{padding:6px;border-bottom:1px solid #26344a;vertical-align:top}#p2 tr.cl2{cursor:pointer}#p2 tr.cl2:hover td{background:var(--s2)}' +
+  '#p2 .sc{overflow-x:auto}#p2 .mut{color:var(--mu)}#p2 .rec{display:grid;grid-template-columns:30px 1fr;gap:8px;padding:9px 0;border-top:1px solid #26344a}#p2 .rec:first-child{border:0}#p2 .rec i{font-style:normal;font-size:20px}' +
+  '#p2 .chain{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}#p2 .st{flex:1 1 120px;background:var(--bg);border:1px solid var(--l);border-top:4px solid #3B82F6;border-radius:9px;padding:8px}#p2 .st b{display:block;font-size:12.5px}#p2 .st small{color:var(--mu)}' +
+  '#p2 .why{margin:8px 0 0;padding-left:18px;font-size:12.8px}#p2 .why li{margin:3px 0}#p2 .mod{position:fixed;inset:0;background:rgba(2,6,23,.75);z-index:9999;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:max(14px,env(safe-area-inset-top)) 10px 40px}' +
+  '#p2 .mb{background:var(--s1);border:1px solid var(--l);border-radius:14px;width:min(720px,100%);padding:15px;box-shadow:0 20px 60px rgba(0,0,0,.6)}#p2 .sl{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;margin:8px 0}#p2 .sl input[type=range]{width:100%;accent-color:#C9A227}' +
+  '#p2 .vs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px}#p2 .vs .k b{font-size:18px}#p2 svg text{font-family:system-ui,sans-serif}#p2 .lg{display:flex;flex-wrap:wrap;gap:10px;font-size:11.5px;color:var(--mu);margin-top:6px}#p2 .lg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}' +
+  '#p2toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#C9A227;color:#0B1C2E;padding:10px 16px;border-radius:10px;font-weight:800;z-index:10000;display:none}' +
+  '@media print{body *{visibility:hidden}#p2print,#p2print *{visibility:visible}#p2print{position:absolute;left:0;top:0;width:100%;color:#000;background:#fff}#p2print .job{border:1px solid #999!important;background:#fff!important;color:#000!important}#p2print small{color:#333!important}}';
+function toastP(m) { var t = document.getElementById('p2toast'); if (!t) { t = document.createElement('div'); t.id = 'p2toast'; document.body.appendChild(t); } t.textContent = m; t.style.display = 'block'; clearTimeout(toastP.h); toastP.h = setTimeout(function () { t.style.display = 'none'; }, 2400); }
+var okFin = function () { try { return typeof window.okOps === 'function' ? !!okOps() : can('conducteur'); } catch (e) { return false; } };
+var VUES = [['mission', '🛰️ Mission'], ['jour', '📋 Jour'], ['mois', '🗓️ Mois'], ['annee', '📈 Année'], ['appels', '📞 À appeler'], ['liste', '🏠 Logements'], ['sim', '🧪 Simulateur'], ['regles', '❓ Comment ça marche']];
+var TAGC = { pret: ['tp', 'Prêt'], diag: ['tx', 'Diag attendu'], sansvte: ['tx', 'VTE à faire'], bloque: ['tr', 'Bloqué'], recep: ['tc', 'À réceptionner'] };
+function jobDuJour(R, k, lane) { var out = []; R.J.forEach(function (j) { j.steps.forEach(function (s) { if (k >= s.s && k <= s.e && (lane ? (s.t === lane) : true)) out.push({ j: j, s: s }); }); }); return out; }
+function tags(j) { var t = ''; if (j.steps.some(function (s) { return s.fx; })) t += '<span class="tg tx">📅 Excel</span>'; if (j.pin) t += '<span class="tg tc">' + (j.pin.c ? '✅ RDV confirmé' : '📌 fixé') + '</span>'; if (j.projete) t += '<span class="tg tp">projeté</span>'; if (j.retard) t += '<span class="tg tr">+' + j.retard + ' j</span>'; return t; }
+function carte(j, s) { var c = FAMC[s.f] || '#3B82F6'; var pr = s.prest && s.prest.length ? s.prest.join(', ') : FAMN[s.f]; return '<div class="job" data-ug="' + j.ug + '" style="border-left-color:' + c + '"><b>' + esc(j.l.a || j.ug) + '</b> <span class="mut" style="font-size:11px">' + esc(j.l.v) + '</span>' +
+  '<small>' + esc(pr) + (s.e > s.s ? ' · ' + (s.e - s.s + 1) + ' j' : '') + '</small><small>' + (j.l.nom ? '👤 ' + esc(j.l.nom) + ' ' : '') + (j.l.tel ? '· 📞 ' + esc(j.l.tel) : '') + '</small><div style="margin-top:3px">' + tags(j) + '</div></div>'; }
+
+function vMission(R) {
+  var td = TODAY(), j0 = Math.max(0, Math.round((D(R.fin) - D(td)) / 864e5)), jr = Math.max(0, Math.round((D(R.finReel) - D(td)) / 864e5));
+  var reste = R.J.length, pret = R.n.pret || 0;
+  var semaine = R.J.filter(function (j) { return j.s >= 0 && j.s < 5; }).length;
+  var html = '<div class="hero"><div style="position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end;justify-content:space-between">' +
+    '<div><div class="cdl">Fin projetée du chantier Évolud 1</div><div class="cd">J − ' + j0 + '</div><div style="margin-top:4px;font-weight:700">' + fdy(R.fin) + '</div><div class="mut" style="font-size:12px">dont logements déjà visités et débloqués : fin le ' + fdy(R.finReel) + ' (J − ' + jr + ')</div></div>' +
+    '<div style="text-align:right"><div class="cdl">Moyens</div><div style="font-weight:800">' + R.T.length + ' équipe' + (R.T.length > 1 ? 's' : '') + ' BBNE · ' + R.M.length + ' menuiserie</div><div class="mut" style="font-size:12px">GDS ' + R.C.vmcCap + '/j · ISOWECK ' + R.C.soufCap + '/j · GROSFILEX ' + R.C.mextCap + '/j</div></div></div></div>';
+  html += '<div class="kp"><div class="k o"><b>' + reste + '</b><span>logements à terminer</span></div><div class="k g"><b>' + pret + '</b><span>prêts à démarrer</span></div><div class="k a"><b>' + (R.n.diag || 0) + '</b><span>attendent un diag</span></div>' +
+    '<div class="k a"><b>' + (R.n.sansvte || 0) + '</b><span>VTE à faire</span></div><div class="k r"><b>' + R.retardReel.length + '</b><span>hors délai (logements réels)</span></div><div class="k"><b>' + semaine + '</b><span>démarrages cette semaine</span></div></div>';
+  /* recommandations */
+  var rec = [];
+  if (R.goulot === 'men') { var alt = moteur(Object.assign({}, SIM || {}, { men: R.M.length + 1 })); rec.push(['🚪', '<b>La menuiserie est le goulot.</b> Les ' + R.T.length + ' équipes BBNE finissent le ' + fd(R.WD[R.finTce]) + ', la menuiserie le ' + fd(R.WD[R.finMen]) + '. Avec <b>une équipe menuiserie de plus</b> : fin le <b>' + fd(alt.fin) + '</b> au lieu du ' + fd(R.fin) + ', ' + alt.retardReel.length + ' logement(s) hors délai au lieu de ' + R.retardReel.length + '.']); }
+  if (R.goulot === 'tce') { var alt2 = moteur(Object.assign({}, SIM || {}, { tce: R.T.length + 1 })); rec.push(['👷', '<b>Les équipes BBNE sont le goulot.</b> Avec <b>une équipe de plus</b> : fin le <b>' + fd(alt2.fin) + '</b> au lieu du ' + fd(R.fin) + '.']); }
+  var c4 = R.charge.slice(0, 4), vide = c4.findIndex(function (c) { return c.tce < .6; });
+  if (vide >= 0) rec.push(['📉', '<b>Équipes BBNE pas pleines</b> la semaine du ' + fd(c4[vide].d) + ' (' + Math.round(c4[vide].tce * 100) + ' %). Il manque des logements prêts : relancer les diags (' + (R.n.diag || 0) + ' en attente) et faire des VTE.']);
+  rec.push(['☢️', 'Pour ne jamais arrêter les équipes, il faut recevoir au moins <b>' + Math.ceil(R.T.length * 5 / 1.3) + ' diags conformes par semaine</b> (rythme réglé : ' + R.C.diagSem + '/sem.).']);
+  var aApp = appels(R).length; if (aApp) rec.push(['📞', '<b>' + aApp + ' locataire(s) à appeler</b> pour confirmer les démarrages des 15 prochains jours.', 'appels']);
+  if (R.warn.length) rec.push(['⚠️', R.warn.slice(0, 4).map(esc).join('<br>') + (R.warn.length > 4 ? '<br>… et ' + (R.warn.length - 4) + ' autre(s)' : '')]);
+  html += '<div class="g2"><div class="card"><h2>🧠 Ce qu\'il faut faire</h2>' + rec.map(function (r) { return '<div class="rec"><i>' + r[0] + '</i><div>' + r[1] + (r[2] ? ' <button class="btn s" data-v="' + r[2] + '">Ouvrir</button>' : '') + '</div></div>'; }).join('') + '</div>';
+  /* charge 12 semaines */
+  var W = 340, Hh = 140, n = 12, bw = W / n;
+  var svg = '<svg viewBox="0 0 ' + W + ' ' + (Hh + 22) + '" style="width:100%;height:auto">' + [0, .5, 1].map(function (y) { return '<line x1="0" x2="' + W + '" y1="' + (Hh - y * Hh) + '" y2="' + (Hh - y * Hh) + '" stroke="#26344a"/>'; }).join('') +
+    R.charge.slice(0, n).map(function (c, i) { var h1 = c.tce * Hh, h2 = c.men * Hh; return '<rect x="' + (i * bw + 3) + '" y="' + (Hh - h1) + '" width="' + (bw / 2 - 3) + '" height="' + h1 + '" rx="2" fill="#3B82F6"><title>BBNE ' + Math.round(c.tce * 100) + ' %</title></rect><rect x="' + (i * bw + bw / 2) + '" y="' + (Hh - h2) + '" width="' + (bw / 2 - 3) + '" height="' + h2 + '" rx="2" fill="#C9A227"><title>Menuiserie ' + Math.round(c.men * 100) + ' %</title></rect><text x="' + (i * bw + bw / 2) + '" y="' + (Hh + 14) + '" font-size="9" fill="#94A3B8" text-anchor="middle">' + fd(c.d) + '</text>'; }).join('') + '</svg>';
+  html += '<div class="card"><h2>📊 Charge des 12 prochaines semaines</h2>' + svg + '<div class="lg"><span><i style="background:#3B82F6"></i>Équipes BBNE</span><span><i style="background:#C9A227"></i>Menuiserie</span><span>100 % = toutes les équipes occupées</span></div></div></div>';
+  /* file d'attente menuiserie */
+  var F = R.fileMen.slice(0, 40), mx = Math.max(5, Math.max.apply(null, F.map(function (x) { return x.n; }))), W2 = 340, H2 = 110;
+  var pts = F.map(function (x, i) { return (i * W2 / (F.length - 1 || 1)).toFixed(1) + ',' + (H2 - x.n / mx * H2).toFixed(1); }).join(' ');
+  html += '<div class="g2"><div class="card"><h2>🚪 File d\'attente menuiserie</h2><div class="sub" style="margin:0 0 8px">Logements soufflés qui attendent leur pose (ils restent « ouverts » et consomment leur délai).</div><svg viewBox="0 0 ' + W2 + ' ' + (H2 + 18) + '" style="width:100%;height:auto"><polyline points="0,' + H2 + ' ' + pts + ' ' + W2 + ',' + H2 + '" fill="rgba(201,162,39,.18)" stroke="none"/><polyline points="' + pts + '" fill="none" stroke="#C9A227" stroke-width="2"/>' +
+    [0, Math.floor(F.length / 2), F.length - 1].map(function (i) { return F[i] ? '<text x="' + Math.min(W2 - 30, i * W2 / (F.length - 1 || 1)) + '" y="' + (H2 + 14) + '" font-size="9" fill="#94A3B8">' + fd(F[i].d) + '</text>' : ''; }).join('') + '<text x="4" y="12" font-size="10" fill="#E8D5A3">max ' + Math.max.apply(null, F.map(function (x) { return x.n; })) + ' logements</text></svg></div>';
+  /* prochains démarrages */
+  var nx = R.J.filter(function (j) { return j.s >= 0 && j.s < 10; }).sort(function (a, b) { return a.s - b.s; }).slice(0, 12);
+  html += '<div class="card"><h2>🚀 Prochains démarrages</h2><table><tr><th>Date</th><th>Logement</th><th>Équipe</th><th></th></tr>' + nx.map(function (j) { return '<tr class="cl2" data-ug="' + j.ug + '"><td>' + fdl(R.WD[j.s]) + '</td><td>' + esc(j.l.a) + ' <span class="mut">' + esc(j.l.v) + '</span></td><td>' + esc(j.team || (j.steps[0] ? FAMN[j.steps[0].f] : '—')) + '</td><td>' + tags(j) + '</td></tr>'; }).join('') + '</table></div></div>';
+  return html;
+}
+function vJour(R) {
+  var k = JOUR; if (k == null) { k = 0; while (k < 30 && !jobDuJour(R, k).length) k++; if (k >= 30) k = 0; } if (k >= R.H) k = R.H - 1; JOUR = k; var d = R.WD[k];
+  var html = '<div class="tools"><button class="btn s" data-j="-1">◀</button><b style="font-size:16px">' + fdl(d) + ' ' + D(d).getFullYear() + '</b><button class="btn s" data-j="1">▶</button><button class="btn s" data-j="0">Aujourd\'hui</button><button class="btn s" data-j="d">Demain</button><input type="date" id="p2d" value="' + d + '"><button class="btn s" id="p2pr">🖨️ Feuille de route</button></div>';
+  var lanes = R.T.map(function (t) { return [t, 'BBNE travaux', function (x) { return x.s.t === t; }]; }).concat([['GDS', 'VMC', function (x) { return x.s.f === 'vmc'; }], ['ISOWECK', 'soufflage', function (x) { return x.s.f === 'souf'; }]])
+    .concat(R.M.map(function (t) { return [t, 'PE · portes BBNE', function (x) { return x.s.t === t; }]; })).concat([['GROSFILEX', 'MEXT', function (x) { return x.s.f === 'mext'; }], ['Autres', 'DB, Dussart, Phenix…', function (x) { return x.s.f === 'autre'; }]]);
+  var all = jobDuJour(R, k);
+  html += '<div class="card" id="p2print"><h2>📋 ' + fdl(d) + ' — ' + all.length + ' intervention(s)</h2>' + lanes.map(function (L) { var A = all.filter(L[2]); return '<div class="lane"><div class="ln">' + esc(L[0]) + '<small>' + esc(L[1]) + '</small></div><div class="jobs">' + (A.length ? A.map(function (x) { return carte(x.j, x.s); }).join('') : '<span class="mut" style="font-size:12px">— libre —</span>') + '</div></div>'; }).join('') + '</div>';
+  return html;
+}
+function vMois(R) {
+  var d0 = MOIS || TODAY().slice(0, 7), y = +d0.slice(0, 4), m = +d0.slice(5, 7) - 1, first = new Date(y, m, 1, 12), last = new Date(y, m + 1, 0, 12);
+  var html = '<div class="tools"><button class="btn s" data-m="-1">◀</button><b style="font-size:16px">' + ML[m] + ' ' + y + '</b><button class="btn s" data-m="1">▶</button><button class="btn s" data-m="0">Ce mois-ci</button></div>';
+  html += '<div class="cal">' + ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven'].map(function (x) { return '<div class="h">' + x + '</div>'; }).join('');
+  var lead = (first.getDay() + 6) % 7; if (lead > 4) lead = 0; for (var i = 0; i < lead; i++) html += '<div></div>';
+  var capJ = R.T.length;
+  for (var dd = new Date(first); dd <= last; dd.setDate(dd.getDate() + 1)) { var w = dd.getDay(); if (w === 0 || w === 6) continue; var s = iso(dd), k = R.WI[s];
+    if (k == null) { html += '<div class="cl off"><div class="n">' + dd.getDate() + '</div><i class="mut">' + (s < TODAY() ? '' : 'fermé / férié') + '</i></div>'; continue; }
+    var A = jobDuJour(R, k), nb = A.filter(function (x) { return x.s.f === 'bbne' && x.s.s === k; }).length, nT = A.filter(function (x) { return x.s.f === 'bbne'; }).length, nv = A.filter(function (x) { return x.s.f === 'vmc'; }).length, ns = A.filter(function (x) { return x.s.f === 'souf'; }).length, nm = A.filter(function (x) { return x.s.f === 'men' || x.s.f === 'mext'; }).length, fx = A.filter(function (x) { return x.s.fx; }).length;
+    var ch = capJ ? nT / capJ : 0, col = ch >= 1 ? '#22C55E' : ch >= .5 ? '#F59E0B' : '#EF4444';
+    html += '<div class="cl' + (s === TODAY() ? ' td' : '') + '" data-k="' + k + '"><div class="n">' + dd.getDate() + (fx ? ' <span class="tg tx" style="font-size:9px">📅' + fx + '</span>' : '') + '</div>' +
+      (nb ? '<i>🚀 ' + nb + ' démarrage' + (nb > 1 ? 's' : '') + '</i>' : '') + (nv ? '<i>🌀 ' + nv + ' VMC</i>' : '') + (ns ? '<i>🧶 ' + ns + ' souffl.</i>' : '') + (nm ? '<i>🚪 ' + nm + ' menuis.</i>' : '') + '<div class="bar" style="background:' + col + ';width:' + Math.min(100, Math.round(ch * 100)) + '%"></div></div>'; }
+  html += '</div><div class="lg"><span><i style="background:#22C55E"></i>équipes BBNE pleines</span><span><i style="background:#F59E0B"></i>à moitié</span><span><i style="background:#EF4444"></i>sous-chargées</span><span>📅 = RDV posés dans l\'Excel · touchez un jour pour le détail</span></div>';
+  return html;
+}
+function vAnnee(R) {
+  var td = TODAY(), mois = [], y = +td.slice(0, 4), m = +td.slice(5, 7) - 1, fin = R.fin;
+  for (var i = 0; i < 24; i++) { var mm = (m + i) % 12, yy = y + Math.floor((m + i) / 12), key = yy + '-' + pad(mm + 1); mois.push({ k: key, l: MS[mm] + ' ' + String(yy).slice(2), d: 0, f: 0, r: 0 }); if (key >= fin.slice(0, 7) && i >= 11) break; }
+  var M = {}; mois.forEach(function (x) { M[x.k] = x; });
+  R.J.forEach(function (j) { if (j.s >= 0) { var a = M[R.WD[j.s].slice(0, 7)]; if (a) a.d++; } if (j.vtsDes) { var b = M[j.vtsDes.slice(0, 7)]; if (b) { b.f++; if (j.retard) b.r++; } } });
+  var tot = R.J.length, cum = 0, W = 360, H = 170, n = mois.length, bw = W / n, mx = Math.max(5, Math.max.apply(null, mois.map(function (x) { return Math.max(x.d, x.f); })));
+  var pts = mois.map(function (x, i) { cum += x.f; x.c = cum; return (i * bw + bw / 2).toFixed(1) + ',' + (H - cum / Math.max(1, tot) * H).toFixed(1); }).join(' ');
+  var svg = '<svg viewBox="0 0 ' + W + ' ' + (H + 24) + '" style="width:100%;height:auto">' + [0, .25, .5, .75, 1].map(function (q) { return '<line x1="0" x2="' + W + '" y1="' + (H - q * H) + '" y2="' + (H - q * H) + '" stroke="#26344a"/><text x="' + (W - 2) + '" y="' + (H - q * H - 2) + '" font-size="8" fill="#64748B" text-anchor="end">' + Math.round(q * 100) + ' %</text>'; }).join('') +
+    mois.map(function (x, i) { var h1 = x.d / mx * H * .9, h2 = x.f / mx * H * .9, hr = x.r / mx * H * .9; return '<rect x="' + (i * bw + 2) + '" y="' + (H - h1) + '" width="' + (bw / 2 - 2) + '" height="' + h1 + '" fill="#3B82F6" rx="2"><title>' + x.l + ' : ' + x.d + ' démarrages</title></rect><rect x="' + (i * bw + bw / 2) + '" y="' + (H - h2) + '" width="' + (bw / 2 - 2) + '" height="' + h2 + '" fill="#22C55E" rx="2"><title>' + x.l + ' : ' + x.f + ' VTS possibles (' + x.r + ' en retard)</title></rect>' + (hr ? '<rect x="' + (i * bw + bw / 2) + '" y="' + (H - hr) + '" width="' + (bw / 2 - 2) + '" height="' + hr + '" fill="#EF4444" rx="2"/>' : '') + (i % 2 ? '' : '<text x="' + (i * bw + bw / 2) + '" y="' + (H + 12) + '" font-size="8" fill="#94A3B8" text-anchor="middle">' + x.l + '</text>'); }).join('') +
+    '<polyline points="' + pts + '" fill="none" stroke="#C9A227" stroke-width="2.2"/></svg>';
+  var html = '<div class="card"><h2>📈 Trajectoire jusqu\'à la fin du chantier</h2><div class="sub" style="margin:0 0 8px">Barres : démarrages (bleu) et VTS possibles (vert, rouge = hors délai) par mois · courbe or : % du reste à faire terminé.</div>' + svg + '</div>';
+  html += '<div class="card"><h2>🗓️ Mois par mois</h2><div class="sc"><table><tr><th>Mois</th><th>Démarrages</th><th>VTS possibles</th><th>dont hors délai</th><th>Cumul</th></tr>' + mois.map(function (x) { return '<tr class="cl2" data-mo="' + x.k + '"><td><b>' + x.l + '</b></td><td>' + x.d + '</td><td>' + x.f + '</td><td>' + (x.r ? '<span style="color:#FCA5A5">' + x.r + '</span>' : '0') + '</td><td>' + Math.round(x.c / Math.max(1, tot) * 100) + ' %</td></tr>'; }).join('') + '</table></div></div>';
+  return html;
+}
+function appels(R) { var C0 = CALLS(), td = TODAY(); return R.J.filter(function (j) { return j.s >= 0 && j.s < 15 && !j.pin && !j.projete && !j.steps.some(function (s) { return s.fx; }); }).map(function (j) { var c = C0[j.ug] || []; j.ap = c; return j; }).sort(function (a, b) { return a.s - b.s; }); }
+function smsTxt(j, R) { var d = R.WD[j.s], so = j.steps.filter(function (s) { return s.f === 'souf'; })[0], vm = j.steps.filter(function (s) { return s.f === 'vmc'; })[0];
+  return 'Bonjour' + (j.l.nom ? ' ' + j.l.nom : '') + ', BBNE pour les travaux Évolud au ' + j.l.a + '. Nous vous proposons de démarrer le ' + fdl(d) + ' à 8h' + (vm ? ' (VMC le même jour' : '') + (so ? (vm ? ', isolation le ' : ' (isolation le ') + fdl(R.WD[so.s]) + ')' : vm ? ')' : '') + '. Merci de nous confirmer par retour de SMS. Bonne journée.'; }
+function vAppels(R) {
+  var A = appels(R);
+  var html = '<div class="card"><h2>📞 Locataires à appeler — démarrages des 15 prochains jours</h2><div class="sub" style="margin:0 0 8px">Les dates sont proposées par le moteur. Appelez, puis notez le résultat : « RDV confirmé » fige la date dans le planning.</div>';
+  if (!A.length) return html + '<div class="mut">Rien à appeler : tous les démarrages proches sont confirmés ou viennent de l\'Excel.</div></div>';
+  html += A.map(function (j) { var tel = j.l.tel, last = j.ap[j.ap.length - 1], relance = last && last[1] === 'nr' ? addD(new Date(last[0]).toISOString().slice(0, 10), 2) : '';
+    return '<div class="card" style="background:var(--s2);margin-bottom:8px"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px"><div><b>' + esc(j.l.a) + '</b> <span class="mut">' + esc(j.l.v) + ' · UG ' + j.ug + '</span><br>' +
+      '<span>👤 ' + esc(j.l.nom || 'locataire') + ' · ' + (tel ? '📞 ' + esc(tel) : '<span style="color:#FCA5A5">pas de téléphone dans l\'Excel</span>') + '</span><br><span class="mut" style="font-size:12px">Proposé : <b style="color:#E8D5A3">' + fdl(R.WD[j.s]) + '</b> · ' + esc(j.team) + (j.ap.length ? ' · ' + j.ap.length + ' appel(s), dernier ' + (last[1] === 'nr' ? 'sans réponse' : last[1] === 'rep' ? 'à reporter' : 'ok') + (relance ? ' → relance le ' + fd(relance) : '') : '') + '</span></div>' +
+      '<div class="tools" style="margin:0">' + (tel ? '<a class="btn s p" href="tel:' + esc(tel) + '">📞 Appeler</a><a class="btn s" href="sms:' + esc(tel) + '?&body=' + encodeURIComponent(smsTxt(j, R)) + '">💬 SMS</a>' : '') +
+      '<button class="btn s v" data-ok="' + j.ug + '">✅ RDV confirmé</button><button class="btn s" data-nr="' + j.ug + '">📵 Pas de réponse</button><button class="btn s" data-ug="' + j.ug + '">🔎 Détail</button></div></div></div>'; }).join('');
+  return html + '</div>';
+}
+function vListe(R) {
+  var f = FILTRE.toLowerCase(), L = R.J.filter(function (j) { return !f || (j.l.a + ' ' + j.l.v + ' ' + j.ug + ' ' + j.l.nom + ' ' + j.team).toLowerCase().indexOf(f) >= 0 || (f === 'retard' && j.retard) || (f === 'diag' && j.cat === 'diag'); });
+  L.sort(function (a, b) { return (a.s < 0 ? 1e6 : a.s) - (b.s < 0 ? 1e6 : b.s); });
+  return '<div class="tools"><input id="p2f" placeholder="🔎 adresse, UG, équipe, « retard », « diag »…" value="' + esc(FILTRE) + '" style="flex:1;min-width:200px"><span class="mut">' + L.length + ' logement(s)</span></div><div class="card sc"><table><tr><th>Démarrage</th><th>Logement</th><th>État</th><th>Équipe</th><th>VTS possible</th><th>Limite</th><th></th></tr>' +
+    L.slice(0, 400).map(function (j) { var t = TAGC[j.cat] || ['tp', j.cat]; return '<tr class="cl2" data-ug="' + j.ug + '"><td>' + (j.s >= 0 ? fd(R.WD[j.s]) : '—') + '</td><td><b>' + esc(j.l.a) + '</b><br><span class="mut">' + esc(j.l.v) + ' · ' + j.ug + '</span></td><td><span class="tg ' + t[0] + '">' + t[1] + '</span></td><td>' + esc(j.team || '—') + '</td><td>' + fd(j.vtsDes) + '</td><td>' + fd(j.lim) + '</td><td>' + tags(j) + '</td></tr>'; }).join('') + '</table></div>';
+}
+function vSim(R) {
+  var C = R.C, base = moteur(null), sl = function (k, lab, min, max, st) { return '<div class="sl"><label>' + lab + ' : <b id="p2v_' + k + '">' + C[k] + '</b></label><span></span><input type="range" min="' + min + '" max="' + max + '" step="' + (st || 1) + '" value="' + C[k] + '" data-sim="' + k + '" style="grid-column:1/3"></div>'; };
+  var html = '<div class="g2"><div class="card"><h2>🧪 Et si… ?</h2><div class="sub" style="margin:0 0 6px">Bougez les curseurs : tout le planning se recalcule en direct. Rien n\'est enregistré tant que vous n\'appliquez pas.</div>' +
+    sl('tce', '👷 Équipes BBNE travaux', 1, 6) + sl('men', '🚪 Équipes menuiserie BBNE', 0, 4) + sl('diagSem', '☢️ Diags conformes reçus / semaine', 1, 25) + sl('vteSem', '📋 VTE faites / semaine', 0, 20) + sl('vmcCap', '🌀 VMC GDS / jour', 1, 6) + sl('soufCap', '🧶 Soufflages ISOWECK / jour', 1, 6) + sl('mextCap', '🪟 MEXT GROSFILEX / jour', 1, 5) +
+    '<div class="tools" style="margin-top:10px">' + (okFin() ? '<button class="btn p" id="p2apply">💾 Appliquer ces moyens au planning</button>' : '') + '<button class="btn" id="p2reset">↺ Revenir au réglage enregistré</button></div></div>';
+  var dj = Math.round((D(base.fin) - D(R.fin)) / 864e5);
+  html += '<div class="card"><h2>📊 Résultat</h2><div class="vs"><div class="k o"><b>' + fd(R.fin) + '</b><span>fin projetée' + (SIM ? ' (réglage enregistré : ' + fd(base.fin) + ')' : '') + '</span></div>' +
+    '<div class="k ' + (dj > 0 ? 'g' : dj < 0 ? 'r' : '') + '"><b>' + (dj > 0 ? '−' + dj : dj < 0 ? '+' + (-dj) : '0') + ' j</b><span>vs réglage enregistré</span></div><div class="k r"><b>' + R.retardReel.length + '</b><span>logements réels hors délai (' + base.retardReel.length + ' aujourd\'hui)</span></div>' +
+    '<div class="k"><b>' + fd(R.WD[R.finTce]) + '</b><span>fin des équipes BBNE</span></div><div class="k a"><b>' + (R.M.length ? fd(R.WD[R.finMen]) : '—') + '</b><span>fin de la menuiserie</span></div><div class="k"><b>' + Math.max.apply(null, R.fileMen.map(function (x) { return x.n; })) + '</b><span>file d\'attente menuiserie max</span></div></div>' +
+    '<div class="sub" style="margin:10px 0 0">' + (R.goulot === 'men' ? '🔴 Goulot : <b>menuiserie</b>' : R.goulot === 'tce' ? '🔴 Goulot : <b>équipes BBNE</b>' : '🟢 Équipes BBNE et menuiserie équilibrées') + '</div></div></div>';
+  return html;
+}
+function vRegles(R) {
+  return '<div class="card"><h2>❓ Comment le planning décide</h2><ol class="why" style="font-size:13.5px">' +
+    '<li><b>Il part de votre planning Excel</b> (synchronisé) : statut de chaque logement, prestations restantes (« non »), RDV déjà posés dans l\'onglet Planning, téléphones des locataires.</li>' +
+    '<li><b>Ce qui est déjà posé ne bouge pas</b> : les RDV de l\'Excel (📅) et les RDV confirmés dans l\'appli (✅) sont figés. Le moteur place le reste autour.</li>' +
+    '<li><b>Ordre de passage</b> : d\'abord la date limite de VTS la plus proche (calculée par l\'appli : scénario + amiante), puis les logements d\'une même rue à la suite pour limiter les trajets.</li>' +
+    '<li><b>Enchaînement d\'un logement</b> : J0 BBNE démarre (trappes, rampants, dégagement, GC…) → VMC GDS pendant l\'intervention BBNE → soufflage ISOWECK à J+2 (ou dès que possible après) → menuiseries dans la foulée (PE / portes BBNE et MEXT GROSFILEX le même jour), si les menuiseries sont livrées (VTE + ' + R.C.apMen + ' j).</li>' +
+    '<li><b>Durées</b> : onglet « Cadence » (ex. trappe BP 1/8 j, rampant 3/4 j, PE 1 j, porte BS 1/2 j), arrondies au jour.</li>' +
+    '<li><b>Capacités</b> : ' + R.T.length + ' équipe(s) BBNE, ' + R.M.length + ' équipe(s) menuiserie, GDS ' + R.C.vmcCap + ' VMC/jour, ISOWECK ' + R.C.soufCap + ' soufflages/jour, GROSFILEX ' + R.C.mextCap + ' poses/jour. Jours fériés et fermetures exclus.</li>' +
+    '<li><b>Ce qui n\'est pas encore possible est projeté</b> : logements en attente de diag (au rythme de ' + R.C.diagSem + ' diags reçus / semaine) et logements sans VTE (' + R.C.vteSem + ' VTE / semaine). Ils apparaissent en « projeté ».</li>' +
+    '<li><b>Chaque logement explique sa place</b> : touchez-le, la rubrique « Pourquoi ici ? » donne toutes les raisons.</li>' +
+    '<li><b>Vous gardez la main</b> : déplacer, fixer, confirmer un RDV avec le locataire ; tout se recalcule.</li></ol>' +
+    '<div class="mut" style="font-size:12px">Ancienne version de la planification : <a href="#/planifclassique">ouvrir</a> · Moteur Évolud — conçu et développé par Saïd OUFQIR.</div></div>';
+}
+function modal(R, ug) {
+  var j = R.J.filter(function (x) { return x.ug === ug; })[0]; if (!j) return;
+  var chain = j.steps.map(function (s) { return '<div class="st" style="border-top-color:' + FAMC[s.f] + '"><b>' + FAMN[s.f] + '</b><small>' + fdl(R.WD[s.s]) + (s.e > s.s ? ' → ' + fdl(R.WD[s.e]) : '') + (s.t ? ' · ' + esc(s.t) : '') + (s.fx ? ' · 📅 Excel' : '') + '</small>' + (s.prest && s.prest.length ? '<small style="display:block">' + esc(s.prest.join(', ')) + '</small>' : '') + '</div>'; }).join('');
+  var tel = j.l.tel, opts = R.T.map(function (t) { return '<option' + (t === j.team ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('');
+  var m = document.createElement('div'); m.className = 'mod'; m.innerHTML = '<div class="mb"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><h2 style="margin:0">' + esc(j.l.a) + '</h2><div class="mut">' + esc(j.l.v) + ' · UG ' + j.ug + ' · ' + esc(j.l.st || '') + (j.l.vte ? ' · VTE ' + fd(j.l.vte) : '') + '</div><div style="margin-top:4px">' + tags(j) + '</div></div><button class="btn s" data-x="1">✕</button></div>' +
+    '<div class="chain">' + (chain || '<span class="mut">Rien à planifier.</span>') + '</div>' +
+    '<h2 style="margin-top:6px">🤔 Pourquoi ici ?</h2><ul class="why">' + j.why.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul>' +
+    (j.l.todo.length ? '<div class="mut" style="font-size:12px;margin-top:6px">Prestations restantes (Excel) : ' + esc(j.l.todo.join(', ')) + (j.l.dp.length ? ' · en attente diag : ' + esc(j.l.dp.join(', ')) : '') + '</div>' : '') +
+    '<h2 style="margin-top:12px">✋ Je change</h2><div class="tools"><input type="date" id="p2md" value="' + (j.s >= 0 ? R.WD[j.s] : TODAY()) + '"><select id="p2mt">' + opts + '</select><button class="btn p" data-pin="' + j.ug + '">📌 Fixer le démarrage</button>' + (j.pin ? '<button class="btn" data-unpin="' + j.ug + '">↺ Laisser le moteur choisir</button>' : '') + '</div>' +
+    '<div class="tools">' + (tel ? '<a class="btn" href="tel:' + esc(tel) + '">📞 ' + esc(j.l.nom || 'Locataire') + '</a><a class="btn" href="sms:' + esc(tel) + '?&body=' + encodeURIComponent(smsTxt(j, R)) + '">💬 SMS de proposition</a>' : '<span class="mut">Pas de téléphone dans l\'Excel (onglet coordonnées locataire).</span>') + '<button class="btn v" data-ok="' + j.ug + '">✅ RDV confirmé à la date proposée</button><a class="btn" href="#/logement/' + j.ug + '">🏠 Fiche logement</a></div></div>';
+  var root = document.getElementById('p2'); root.appendChild(m);
+  m.onclick = function (e) { if (e.target === m || e.target.getAttribute('data-x')) m.remove(); };
+}
+function rendre() {
+  var root = document.getElementById('p2'); if (!root) return;
+  var R = plan(), f = { mission: vMission, jour: vJour, mois: vMois, annee: vAnnee, appels: vAppels, liste: vListe, sim: vSim, regles: vRegles }[VUE] || vMission;
+  root.querySelector('nav').innerHTML = VUES.map(function (v) { return '<button data-v="' + v[0] + '" class="' + (VUE === v[0] ? 'on' : '') + '">' + v[1] + (v[0] === 'appels' ? ' <span class="tg tr" style="font-size:10px">' + appels(R).length + '</span>' : '') + '</button>'; }).join('');
+  var y = window.scrollY; root.querySelector('main').innerHTML = (SIM ? '<div class="card" style="border-color:#C9A227;background:#3b2f0b;color:#fcd34d;padding:8px 12px">🧪 Simulation en cours (non enregistrée) — <button class="btn s" id="p2reset2">Revenir au réel</button></div>' : '') + f(R);
+  if (Math.abs(window.scrollY - y) > 5) window.scrollTo(0, y);
+}
+function confirmer(ug, d, t) { var R = plan(), j = R.J.filter(function (x) { return x.ug === ug; })[0]; var pins = Object.assign({}, PINS()); pins[ug] = { d: d || (j && j.s >= 0 ? R.WD[j.s] : TODAY()), t: t || (j && j.team) || '', c: 1, le: Date.now(), par: (window.ME && ME.nom) || '' };
+  var calls = Object.assign({}, CALLS()); calls[ug] = (calls[ug] || []).concat([[Date.now(), 'ok']]); sauver({ pins: pins, calls: calls }, '✅ RDV confirmé : ' + fd(pins[ug].d) + ' · planning recalculé'); }
+function brancher(root) {
+  root.onclick = function (e) {
+    var b = e.target.closest('[data-v],[data-ug],[data-j],[data-m],[data-k],[data-ok],[data-nr],[data-pin],[data-unpin],[data-mo],#p2apply,#p2reset,#p2reset2,#p2pr'); if (!b || !root.contains(b)) return;
+    var a = function (n) { return b.getAttribute(n); };
+    if (b.id === 'p2pr') { window.print(); return; }
+    if (b.id === 'p2apply') { var c = Object.assign({}, P().cfg || {}, SIM || {}); SIM = null; sauver({ cfg: c }, '💾 Moyens enregistrés'); rendre(); return; }
+    if (b.id === 'p2reset' || b.id === 'p2reset2') { SIM = null; CACHE = null; rendre(); return; }
+    if (a('data-v')) { VUE = a('data-v'); rendre(); window.scrollTo(0, 0); return; }
+    if (a('data-j')) { var v = a('data-j'), R = plan(); JOUR = v === '0' ? 0 : v === 'd' ? 1 : Math.max(0, (JOUR || 0) + (+v)); rendre(); return; }
+    if (a('data-m')) { var mv = +a('data-m'), cur = MOIS || TODAY().slice(0, 7); if (!mv) MOIS = null; else { var dd = D(cur + '-15'); dd.setMonth(dd.getMonth() + mv); MOIS = iso(dd).slice(0, 7); } rendre(); return; }
+    if (a('data-k')) { JOUR = +a('data-k'); VUE = 'jour'; rendre(); window.scrollTo(0, 0); return; }
+    if (a('data-mo')) { MOIS = a('data-mo'); VUE = 'mois'; rendre(); window.scrollTo(0, 0); return; }
+    if (a('data-ok')) { confirmer(a('data-ok')); var md = root.querySelector('.mod'); if (md) md.remove(); rendre(); return; }
+    if (a('data-nr')) { var calls = Object.assign({}, CALLS()), u = a('data-nr'); calls[u] = (calls[u] || []).concat([[Date.now(), 'nr']]); sauver({ calls: calls }, '📵 Noté — relance dans 2 jours'); rendre(); return; }
+    if (a('data-pin')) { var u2 = a('data-pin'), d2 = (root.querySelector('#p2md') || {}).value, t2 = (root.querySelector('#p2mt') || {}).value; var pins = Object.assign({}, PINS()); pins[u2] = { d: d2, t: t2, c: 0, le: Date.now(), par: (window.ME && ME.nom) || '' }; sauver({ pins: pins }, '📌 Démarrage fixé au ' + fd(d2)); var m2 = root.querySelector('.mod'); if (m2) m2.remove(); rendre(); return; }
+    if (a('data-unpin')) { var p3 = Object.assign({}, PINS()); delete p3[a('data-unpin')]; sauver({ pins: p3 }, '↺ Le moteur reprend la main'); var m3 = root.querySelector('.mod'); if (m3) m3.remove(); rendre(); return; }
+    if (a('data-ug')) { modal(plan(), a('data-ug')); return; }
+  };
+  root.oninput = function (e) { var t = e.target;
+    if (t.getAttribute('data-sim')) { var k = t.getAttribute('data-sim'); SIM = Object.assign({}, SIM || {}); SIM[k] = +t.value; var l = document.getElementById('p2v_' + k); if (l) l.textContent = t.value; clearTimeout(brancher.t); brancher.t = setTimeout(function () { CACHE = null; rendre(); }, 250); }
+    if (t.id === 'p2f') { FILTRE = t.value; clearTimeout(brancher.f); brancher.f = setTimeout(function () { rendre(); var i = document.getElementById('p2f'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 300); } };
+  root.onchange = function (e) { if (e.target.id === 'p2d') { var R = plan(), k = R.idx(e.target.value); JOUR = k; rendre(); } };
+}
+function page() {
+  try { if (!(typeof can === 'function' && can('conducteur', 'chef', 'direction'))) return go('#/home'); } catch (e) { }
+  try { title('🗓️ Planification'); } catch (e) { }
+  if (!document.getElementById('p2css')) { var st = document.createElement('style'); st.id = 'p2css'; st.textContent = CSS; document.head.appendChild(st); }
+  var app = document.getElementById('app'); if (!app) return;
+  app.innerHTML = '<div id="p2"><div class="hd"><div class="br"><div class="mk">É</div><div><b>ÉVOLUD</b><small>Planification · Mission Control</small></div><div class="live"><span class="dot"></span><span id="p2clk"></span></div></div><nav></nav></div><main><div class="mut" style="padding:20px">⏳ Calcul du planning…</div></main></div>';
+  var root = document.getElementById('p2'); brancher(root);
+  var clk = function () { var c = document.getElementById('p2clk'); if (!c) return; c.textContent = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); setTimeout(clk, 1000); }; clk();
+  setTimeout(function () { try { rendre(); } catch (e) { root.querySelector('main').innerHTML = '<div class="card">Erreur de calcul : ' + esc(e.message) + '</div>'; console.warn(e); } }, 30);
+}
+
+/* ================= RDV pris pendant la VTE ================= */
+function carteVTE() {
+  var m = /^#\/vte\/(\d{5,7})/.exec(location.hash); if (!m) return; var ug = m[1], app = document.getElementById('app'); if (!app || document.getElementById('p2vte')) return;
+  var R; try { R = plan(); } catch (e) { return; }
+  var j = R.J.filter(function (x) { return x.ug === ug; })[0], d = j && j.s >= 0 ? R.WD[j.s] : '', t = j ? j.team : '';
+  if (!d) { var k = R.idx(addD(TODAY(), CFG().apTce)), tt = R.T[0]; outer: for (; k < R.H; k++) for (var i = 0; i < R.T.length; i++) if (!R.busy[R.T[i]][k]) { tt = R.T[i]; break outer; } d = R.WD[k]; t = tt; }
+  var ad = adresse(ug), vois = R.L.filter(function (l) { return l.cat === 'sansvte' && l.rue && l.rue === ad.rue && l.ug !== ug; }).slice(0, 6);
+  var pin = PINS()[ug];
+  app.insertAdjacentHTML('afterbegin', '<div class="card" id="p2vte" style="border-left:5px solid #C9A227"><h3>📅 RDV travaux à proposer au locataire</h3>' +
+    (pin && pin.c ? '<div>✅ RDV confirmé : <b>' + fdl(pin.d) + '</b> (' + esc(pin.t) + ')</div>' : '<div>1er créneau libre : <b>' + fdl(d) + '</b> · ' + esc(t) + ' <span class="small mut">(VMC le même jour, soufflage 2 jours après)</span></div>' +
+    '<div class="row" style="margin-top:6px;gap:6px"><input type="date" id="p2vd" value="' + d + '" style="max-width:170px"><button class="btn sm" id="p2vok">✅ Le locataire est d\'accord</button><a class="btn sm sec" href="#/planification">🗓️ Planning</a></div>') +
+    (vois.length ? '<div class="small" style="margin-top:8px">👥 Voisins de la même rue sans VTE : ' + vois.map(function (l) { return '<b>' + esc(l.a) + '</b>' + (l.tel ? ' <a href="tel:' + esc(l.tel) + '">📞</a>' : ''); }).join(' · ') + ' — proposez-leur la VTE pendant que vous êtes sur place.</div>' : '') + '</div>');
+  var b = document.getElementById('p2vok'); if (b) b.onclick = function () { var dv = (document.getElementById('p2vd') || {}).value || d; var pins = Object.assign({}, PINS()); pins[ug] = { d: dv, t: t, c: 1, vte: 1, le: Date.now(), par: (window.ME && ME.nom) || '' }; sauver({ pins: pins }, '✅ RDV travaux réservé le ' + fd(dv)); var c = document.getElementById('p2vte'); if (c) c.remove(); carteVTE(); };
+}
+
+(window.EVX_READY || Promise.resolve()).then(function () {
+  (function reg() { if (typeof routes === 'undefined' || !routes.planification) return setTimeout(reg, 300);
+    if (!routes.planifclassique) routes.planifclassique = routes.planification;
+    routes.planification = page; routes.monplanning = page;
+    if (/^#\/(planification|monplanning)/.test(location.hash) && typeof render === 'function') render(); })();
+  window.addEventListener('hashchange', function () { setTimeout(carteVTE, 250); }); setTimeout(carteVTE, 1500);
+});
+window.EvoludPlan2 = { moteur: moteur, plan: function () { CACHE = null; return plan(); }, logements: logements };
+})();
