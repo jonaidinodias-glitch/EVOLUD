@@ -4632,7 +4632,8 @@ window.EvoludCarte = { donnees: donnees, GEO: function () { return GEO; }, page:
  *  - date VTS : planning Excel (X.D) → Gamma (dates VTS passées) → relevé SEED ;
  *  - MEXT : prestation MEXT renseignée dans le planning (« oui » fait ou « non » prévu), dans la VTE Évolud ou le relevé ;
  *  - montant : bon de commande Gamma (log.bdc.tot) → colonne « Montant Commande » du planning (nouveau champ X.M) → commandes validées (EVOLUD_MT)
- *    → sinon chiffré d'après les prestations relevées en VTE (prix moyen par prestation recalculé chaque jour sur les logements commandés) ;
+ *    → v6.57 (demande d'Alexandre, 07/12) : PLUS AUCUNE ESTIMATION. Un logement sans montant est exclu de la moyenne et listé sous le graphe
+ *      (l'estimation d'après les prestations sous-évaluait le bouquet d'environ 13 % : S49 9,3 k€ au lieu de 10,7 k€) ;
  *  - travaux : Gamma (dates début / fin) et planning (lots passés X.L) ; terminé = VTS.
  * Le planning Excel est enrichi à l'import (wrapper de xldFromBook) : X.V = date VTE de chaque logement, X.Y = prestations, X.M = montant commande.
  * Il faut donc ré-importer une fois le planning (bouton « 🔄 Synchroniser mon planning Excel ») pour avoir les 392 VTE à jour.
@@ -4745,7 +4746,7 @@ function serie(L, key, td) {
   var Ls = L.filter(function (o) { return o[key]; }); if (!Ls.length) return null;
   var d0 = Ls.map(function (o) { return o[key]; }).sort()[0], W = semaines(d0, td), idx = {}; W.forEach(function (d, i) { idx[d] = i; });
   var n = W.map(function () { return 0; }), me = n.slice(), sm = n.slice(), sn = n.slice(), es = n.slice(), tot = 0, cmd = 0, nC = 0, nE = 0, est = 0;
-  Ls.forEach(function (o) { var i = idx[lundi(o[key])]; if (i == null) return; n[i]++; if (o.mext) me[i]++; var v = o.m || o.est; if (v) { sm[i] += v; sn[i]++; if (!o.m) es[i] = 1; } if (o.m) { cmd += o.m; nC++; } else if (o.est) { est += o.est; nE++; } });
+  Ls.forEach(function (o) { var i = idx[lundi(o[key])]; if (i == null) return; n[i]++; if (o.mext) me[i]++; var v = o.m; if (v) { sm[i] += v; sn[i]++; } if (o.m) { cmd += o.m; nC++; } else { nE++; } });   // v6.57 : plus aucune estimation, logement sans BdC exclu de la moyenne – fait par Saïd
   return { W: W, n: n, me: me, bq: sm.map(function (v, i) { return sn[i] ? v / sn[i] : null; }), es: es, tot: Ls.length, cmd: cmd, nC: nC, est: est, nE: nE };
 }
 /* ---------- 4. écran ---------- */
@@ -4755,14 +4756,14 @@ function page() {
   var app = document.getElementById('app'); if (!app) return;
   var D = donnees(), L = D.L, td = auj(), A = serie(L, 'vte', td), B = serie(L, 'vts', td), X = XL();
   var trW = A ? A.W : semaines(addJ(td, -180), td), enc = trW.map(function (d, i) { var plus = i === trW.length - 1 ? L.filter(function (o) { return o.trv && !o.deb && !o.vts; }).length : 0; return plus + (function () { var f = addJ(d, 6); return L.filter(function (o) { return o.deb && o.deb <= f && (!o.vts || o.vts >= d) && (!o.fin || o.fin >= d || !o.vts); }).length; })(); }), finis = B ? B.n : [];
-  var bqA = A && (A.cmd + A.est) / Math.max(1, A.nC + A.nE), bqB = B && (B.cmd + B.est) / Math.max(1, B.nC + B.nE);
+  var bqA = A && A.nC ? A.cmd / A.nC : 0, bqB = B && B.nC ? B.cmd / B.nC : 0;   // v6.57 : moyenne sur les seuls logements avec bon de commande
   var majX = (window.__xldSrc && window.__xldSrc.le) ? new Date(window.__xldSrc.le).toLocaleDateString('fr-FR') : '–', sansV = !X.V;
   var h = '<div class="card" style="background:linear-gradient(135deg,#1F3864,#2F5597);color:#fff;border:0"><div style="font-size:20px;font-weight:800">📈 Graphiques vivants – au ' + td.split('-').reverse().join('/') + '</div><div class="small" style="opacity:.85">Recalculés à chaque ouverture depuis le planning Excel (importé le ' + majX + '), les VTE et VTS d\'Évolud et Gamma.</div>' +
-    '<div class="kpis" style="margin-top:10px"><div class="kpi"><div class="v">' + (A ? A.tot : 0) + '</div><div class="l">VTE réalisées</div></div><div class="kpi"><div class="v">' + (B ? B.tot : 0) + '</div><div class="l">VTS réalisées</div></div><div class="kpi o"><div class="v">' + (bqA ? eu(bqA) : '–') + '</div><div class="l">bouquet moyen VTE (' + (A ? A.tot : 0) + ' logts)</div></div><div class="kpi"><div class="v">' + (enc.length ? enc[enc.length - 1] : 0) + '</div><div class="l">logements en travaux cette semaine</div></div></div>' +
+    '<div class="kpis" style="margin-top:10px"><div class="kpi"><div class="v">' + (A ? A.tot : 0) + '</div><div class="l">VTE réalisées</div></div><div class="kpi"><div class="v">' + (B ? B.tot : 0) + '</div><div class="l">VTS réalisées</div></div><div class="kpi o"><div class="v">' + (bqA ? eu(bqA) : '–') + '</div><div class="l">bouquet moyen VTE HT (' + (A ? A.nC : 0) + ' logts chiffrés)</div></div><div class="kpi"><div class="v">' + (enc.length ? enc[enc.length - 1] : 0) + '</div><div class="l">logements en travaux cette semaine</div></div></div>' +
     (sansV ? '<div class="small" style="margin-top:8px;background:#fff3;padding:6px 8px;border-radius:8px">⚠️ Pour compter toutes les VTE du planning, ré-importe une fois le planning Excel (<a href="#/geotemp" style="color:#fff;text-decoration:underline">🔄 Synchroniser mon planning Excel</a>).</div>' : '') +
     '<div style="margin-top:8px"><button class="btn sm" id="grPng" style="background:#e8892b;border:0">📥 Télécharger les graphiques (PNG)</button></div></div>';
-  if (A) h += '<div class="card">' + graphe({ titre: A.tot + ' VTE réalisées au ' + td.split('-').reverse().join('/') + ' · bouquet moyen ' + eu(bqA) + ' / logement · ' + A.tot + ' logts', nom: 'VTE', W: A.W, n: A.n, me: A.me, bq: A.bq, es: A.es, mext: true }) +
-    '<div class="small mut" style="margin-top:6px">Bouquet : ' + A.nC + ' logements avec bon de commande (' + eu(A.cmd) + ')' + (A.nE ? ' + ' + A.nE + ' chiffrés d\'après leurs prestations relevées en VTE (' + eu(A.est) + ', écart moyen ±' + eu(D.mae) + ' constaté sur les logements commandés)' : '') + '. MEXT = prestation MEXT faite ou prévue.</div></div>';
+  if (A) h += '<div class="card">' + graphe({ titre: A.tot + ' VTE réalisées au ' + td.split('-').reverse().join('/') + ' · bouquet moyen ' + eu(bqA) + ' HT / logement · ' + A.nC + ' logts chiffrés', nom: 'VTE', W: A.W, n: A.n, me: A.me, bq: A.bq, es: A.es, mext: true }) +
+    '<div class="small mut" style="margin-top:6px">Bouquet HT : ' + A.nC + ' logements avec bon de commande Gamma ou commande validée (' + eu(A.cmd) + ')' + (A.nE ? ' · ' + A.nE + ' logement(s) sans bon de commande exclus de la moyenne (aucune estimation) : ' + L.filter(function (o) { return o.vte && !o.m; }).map(function (o) { return o.ug; }).join(', ') : '') + '. MEXT = prestation MEXT faite ou prévue.</div></div>';
   if (B) h += '<div class="card">' + graphe({ titre: B.tot + ' VTS réalisées au ' + td.split('-').reverse().join('/') + ' · bouquet moyen ' + eu(bqB) + ' / logement', nom: 'VTS', W: B.W, n: B.n, me: B.me, bq: B.bq, es: B.es, mext: false, col: '#9fcfac' }) + '</div>';
   h += '<div class="card">' + graphe({ titre: 'Logements en travaux par semaine (au ' + td.split('-').reverse().join('/') + ')', nom: 'logts', W: trW, n: enc, me: [], bq: trW.map(function () { return null; }), es: [], mext: false, col: '#f2b77a', moy: false, leg: 'logements en travaux pendant la semaine' }).replace(/au-dessus des barres : bouquet moyen de la semaine/, 'travaux démarrés, VTS pas encore faite').replace(/>–</g, '><') + '<div class="small mut">En travaux = début de travaux (Gamma ou premier lot passé du planning) atteint et VTS pas encore faite.</div></div>';
   app.innerHTML = h;
