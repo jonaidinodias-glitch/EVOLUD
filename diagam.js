@@ -2068,7 +2068,7 @@ var okPh = function (p) { if (!p) return false; var t = (String(p[0] || '') + ' 
 var annule = function (ug) { try { var X = window.EVO_XLD || {}; return (X.A || []).indexOf(String(ug)) >= 0 || /^annul/i.test(((X.D || {})[ug] || [])[0] || ''); } catch (e) { return false; } };
 var dansCh = function (ug) { try { return typeof inCh === 'function' ? inCh(ug) : true; } catch (e) { return true; } };
 var chDe = function (ug) { try { return window.PDC && PDC.chOf ? PDC.chOf(ug) : ''; } catch (e) { return ''; } };
-var CHN = { E1: 'Évolud 1', E2: 'Évolud 2', P: '2027-28' };
+var CHN = { E1: 'Évolud 1', E2: 'Évolud 2', E3: 'Évolud 3', P: '2027-28' };
 function tousUg() { try { return (SEED.logements || []).map(function (s) { return String(s.ug); }); } catch (e) { return Object.keys(window.GAMMA || {}); } }
 function finRows() { try { var R = {}; FIN.previsions(FIN.agg()).rows.forEach(function (r) { R[r.ug] = r; }); return R; } catch (e) { return {}; } }
 

@@ -1,0 +1,28 @@
+Évolud v6.59 – fait par Saïd (07/12/2026) – base : v6.58
+
+NOUVEAU : Évolud 3 – commande du 07/12/2026 (135 logements, MOE Cabinet Cochet Dehaene)
+- Source : 136 mails Gamma « Information d'avancement » (dossier Outlook « 00 - Logement attribué MOE »),
+  1 doublon retiré (UG 113613), recoupés avec 3 exports Gamma « Accueil » (Annezin, Gosnay, Maisnil-les-Ruitz).
+- Répartition : Maisnil-les-Ruitz 65 · Annezin 39 · Gosnay 31.
+  Scénarios : n°4 ×37, n°99 ×30, n°13 ×27, n°3 ×24, n°1 ×11, n°2 ×4, n°5 ×1, n°6 ×1. Année Gamma 2028, préparation Ok.
+- Les 135 logements sont ajoutés à la liste (data.js) au même format que le programme 2027-28 :
+  code UG, adresse, ville, cité, année, scénario, montant (forfait Gamma), préparation, statut « VTE à faire »,
+  + champs moe (« Cabinet Cochet Dehaene ») et cmd (« 2026-12-07 »).
+- Nouveau chantier « Évolud 3 » (charge.js : liste E3 + chOf) : bouton « Évolud 3 » dans la barre du haut,
+  pris en compte dans Finances, Pénalités, État, Vue direction (colonne Évolud 3), Plan MEXT et l'analyse diags (diagam.js).
+- Fiche logement : affiche « Programme 2028 » (au lieu de « Chantier 2026 ») pour ces logements.
+
+FICHIERS MODIFIÉS (GitHub, dépôt EVOLUD) : data.js.enc, charge.js.enc, app.js.enc, fin.js.enc, pen.js.enc, v6.js.enc,
+etat.js.enc, diagam.js, sw.js (cache evolud-v659). Le reste = v6.58. Chiffrement avec la clé actuelle de l'appli (inchangée).
+
+TESTÉ (Chrome sur ordinateur, copie complète de l'appli v6.58 + ces fichiers, utilisateur conducteur simulé) :
+- déchiffrement des 7 fichiers par le chargeur de l'appli : OK, aucune erreur JavaScript ;
+- 1 518 logements (1 383 + 135), aucun code UG en double, les 1 383 d'origine inchangés ;
+- filtre « Évolud 3 » : 135 logements ; fiche 108488 « Programme 2028 · scénario 3 · VTE à faire » ;
+- Accueil, Vue direction, Pilotage : s'affichent sans erreur.
+PAS TESTÉ : sur iPhone, avec le vrai serveur (synchro, connexion par PIN) ; VTE réelle sur un logement Évolud 3.
+PAS FAIT (Gamma inaccessible depuis le PC : IP bloquée par le pare-feu OVH le 07/12 vers 15h50) :
+- plans des logements (images des plans Gamma), liens diags amiante / plomb / DPE dans la fiche diag ;
+  → le bouton « 🔄 Gamma → Évolud » relira les dossiers Gamma (diags amiante) lors du prochain passage ;
+  les plans seront à ajouter dans une prochaine version (paquet plansG_12).
+EN CAS DE PROBLÈME : remettre sur GitHub les 9 fichiers de la v6.58 (zip Evolud_v6.58_a_envoyer_GitHub).
