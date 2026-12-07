@@ -1,0 +1,18 @@
+Évolud v6.58 – fait par Saïd (07/12/2026) – base : v6.56 (+ v6.57)
+
+v6.58 – écran 📈 Graphiques (#/graphes)
+- Problème : après l'import du planning (« Lire seulement le fichier »), l'écran gardait le bandeau ⚠️, comptait 397 VTE
+  et un MEXT à ~15 % : les dates VTE / MEXT du planning n'arrivaient pas jusqu'aux graphiques.
+- Correction : bouton « 📂 Charger le planning Excel » sur l'écran Graphiques. Il lit directement le .xlsx
+  (onglets « Infos Dossiers » et « coordonnées locataire »), sans passer par l'import de l'appli. Gardé en mémoire du téléphone.
+- Planning chargé = référence (comme le planning d'Alexandre) : date VTE et MEXT pris dans le planning uniquement.
+  Les montants restent les bons de commande Gamma (sinon montant commande), sans aucune estimation (v6.57).
+v6.57 – bouquet moyen sans estimation (logement sans BdC exclu et listé).
+
+FICHIERS MODIFIÉS (GitHub, dépôt EVOLUD) : diagam.js, sw.js (cache evolud-v658). Le reste = v6.56.
+
+TESTÉ (Chrome, module Graphiques isolé, vraies données) : avant chargement 395 VTE + bandeau ⚠️ ; après chargement de
+Planning_EVOLUD_VERSION_D.xlsx : 392 VTE, 7 377 € HT sur 391 logts, S49 11,8 k€ et 54 % MEXT, 1 BdC manquant (111611),
+bandeau disparu, résultat conservé après rechargement de la page. Chiffres identiques au graphe envoyé à Alexandre.
+PAS TESTÉ : sur iPhone dans l'appli réelle (lecture du fichier via Safari iOS ≥ 16.4 nécessaire) ; le planning chargé
+reste sur l'appareil qui l'a chargé (pas partagé aux autres téléphones).
