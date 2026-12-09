@@ -1,3 +1,7 @@
+/* v6.76 (fait par Saïd) : enregistrement sûr dans la mémoire du navigateur – si elle est pleine, on vide d'abord ce qui se reconstruit (traces, ancien cache des bons) au lieu de tout perdre */
+function SAVE(k, v) { var jet = ['evolud_dbg_bdc', 'evolud_dbg_ded', 'evolud_dbg_bdc2', 'evolud_bdc_cache_v2', 'evolud_bdc_cache_v1', 'evolud_loc_cache_v3', 'evolud_loc_cache_v2', 'evolud_gamma_snap_v1'];
+  for (var i = 0; i <= jet.length; i++) { try { localStorage.setItem(k, v); return true; } catch (e) { if (i < jet.length && jet[i] !== k) { try { localStorage.removeItem(jet[i]); } catch (x) { } } } }
+  try { Object.keys(localStorage).forEach(function (x) { if (/^evolud_(dbg_|gamma_snap)|_v[0-2]$/.test(x) && x !== k) localStorage.removeItem(x); }); localStorage.setItem(k, v); return true; } catch (e) { window.__evoSaveKO = (window.__evoSaveKO || 0) + 1; return false; } }
 /* Évolud – mise à jour quotidienne Gamma → Évolud Chantier (lancé par le favori « 🔄 Gamma → Évolud »)
  * Conçu et développé par Saïd OUFQIR
  * Lit dans Gamma (session de la personne connectée) : liste des logements (étapes, scénario),
@@ -288,7 +292,7 @@ function diffGamma(L) {
     if (b.b && b.b !== a.b) L2.push('📄 bon de commande ' + b.b.toLocaleString('fr-FR') + ' €');
     if ((b.n && b.n !== a.n) || (b.t && b.t !== a.t)) L2.push('👤 locataire ' + [b.n, b.t].filter(Boolean).join(' · '));
     if (L2.length) out.push('<b>' + ug + '</b> : ' + L2.join(' · ')); });
-  try { localStorage.setItem(KS, JSON.stringify({ at: Date.now(), u: N })); } catch (e) { }
+  SAVE(KS, JSON.stringify({ at: Date.now(), u: N }));
   NOUV = S && S.u ? out : null;
   return NOUV;
 }
@@ -336,7 +340,7 @@ function run() {
     stats.cache = ids.length - todo.length;
     msg('3/4 – Bons de commande : ' + todo.length + ' à lire' + (stats.cache ? ' (' + stats.cache + ' déjà connus)' : '') + '…', 22);
     return pool(todo, 4, function (ug) { return readVTE(L[ug].id); }, function (d, n) { msg('3/4 – Bons de commande : <b>' + d + ' / ' + n + '</b>' + (stats.cache ? ' · ' + stats.cache + ' déjà connus' : ''), 22 + 58 * d / n); })
-      .then(function (B) { Object.keys(B).forEach(function (ug) { cache[ug] = { sig: sig(L[ug]), bdc: B[ug] || null, at: Date.now() }; }); try { localStorage.setItem(KC, JSON.stringify(cache)); } catch (e) { }
+      .then(function (B) { Object.keys(B).forEach(function (ug) { cache[ug] = { sig: sig(L[ug]), bdc: B[ug] || null, at: Date.now() }; }); SAVE(KC, JSON.stringify(cache));
         // v6.18.1 : on complète UNIQUEMENT les bons qui n'ont pas encore leurs codes (page « bon de commande »), une seule fois par logement – rien d'autre n'est relu
         var need = ids.filter(function (ug) { var c = cache[ug], b = c && c.bdc; return b && !b.cx && (b.l || []).length && !(b.l || []).some(function (r) { return r.length > 5; }); });
         /* v6.63 : date d'édition des bons déjà connus – cherchée une fois par bon (150 par lancement au maximum, pour ne pas surcharger Gamma) */
@@ -344,7 +348,7 @@ function run() {
         need = need.concat(needD);
         if (!need.length) return B;
         return pool(need, 3, function (ug) { return readBDC(L[ug].id, null).then(function (M) { var b = cache[ug].bdc; b.cx = 1; b.dx = 1; if (M) mergeBDC(b, M); return b; }); }, function (d, n) { msg('3/4 – Codes, TVA et dates des bons de commande : <b>' + d + ' / ' + n + '</b>', 22 + 58 * d / n); })
-          .then(function (E) { Object.keys(E).forEach(function (ug) { if (E[ug]) { cache[ug].bdc = E[ug]; L[ug].bdc = E[ug]; } }); try { localStorage.setItem(KC, JSON.stringify(cache)); } catch (e) { } return B; }); });
+          .then(function (E) { Object.keys(E).forEach(function (ug) { if (E[ug]) { cache[ug].bdc = E[ug]; L[ug].bdc = E[ug]; } }); SAVE(KC, JSON.stringify(cache)); return B; }); });
   }).then(function (B) {
     Object.keys(B).forEach(function (ug) { if (B[ug]) L[ug].bdc = B[ug]; });
     // v5.24 : coordonnées des locataires (page Dossier) – lues une fois puis gardées en mémoire, contrôle tous les 30 jours
@@ -355,14 +359,14 @@ function run() {
     var todoL = cand.filter(function (ug) { var c = lc[ug]; if (!c) return true; if (!c.v) return (Date.now() - (c.at || 0)) > 12 * 36e5; if (has6(c)) return false; return !!L[ug].bdc && (Date.now() - (c.at || 0)) > 20 * 36e5; });
     /* v6.65 : d'abord les logements avec bon de commande sans étapes datées (date de validation), 200 dossiers par passage pour ne pas être bloqué par Gamma */
     var pri = function (ug) { return L[ug].bdc && !has6(lc[ug]) ? 0 : 1; };
-    todoL.sort(function (a, b) { return pri(a) - pri(b); }); todoL = todoL.slice(0, 200);   /* v6.38 : nom manquant relu au plus 1 fois par semaine */
+    todoL.sort(function (a, b) { return pri(a) - pri(b); }); var t0 = todoL.filter(function (u) { return pri(u) === 0; }); todoL = t0.concat(todoL.slice(t0.length).slice(0, 200)); stats.dosLus = todoL.length;   /* v6.76 : TOUS les bons sans date de validation sont lus à chaque passage (plus de limite à 200) */   /* v6.38 : nom manquant relu au plus 1 fois par semaine */
     /* v6.19 : étapes datées – complétées petit à petit (120 dossiers par jour au maximum), rien d'autre n'est relu */
     /* v6.66 : supprimé – plus de relecture des dossiers déjà lus */   // v5.28.3 : relecture des noms manquants et des dossiers sans documents   // v5.24.3 : on relit les dossiers où le nom manque
     cand.forEach(function (ug) { if (lc[ug] && lc[ug].v) { L[ug].loc = lc[ug].v.slice(0, 3); if (lc[ug].v[3]) L[ug].dos = lc[ug].v[3]; } });
     stats.loc = cand.filter(function (u) { return L[u].loc; }).length; stats.nom = cand.filter(function (u) { return L[u].loc && L[u].loc[0]; }).length;
     if (!todoL.length) return B;
     return pool(todoL, 3, function (ug) { return readDossier(L[ug].id); }, function (d, n) { msg('3/4 – Locataires (page Dossier) : <b>' + d + ' / ' + n + '</b>', 76 + 6 * d / n); })
-      .then(function (R) { Object.keys(R).forEach(function (ug) { lc[ug] = { v: R[ug] || null, at: Date.now() }; if (R[ug]) { L[ug].loc = R[ug].slice(0, 3); if (R[ug][3]) L[ug].dos = R[ug][3]; } }); try { localStorage.setItem(KL, JSON.stringify(lc)); } catch (e) { } stats.loc = Object.keys(L).filter(function (u) { return L[u].loc; }).length; stats.nom = Object.keys(L).filter(function (u) { return L[u].loc && L[u].loc[0]; }).length; return B; });
+      .then(function (R) { Object.keys(R).forEach(function (ug) { lc[ug] = { v: R[ug] || null, at: Date.now() }; if (R[ug]) { L[ug].loc = R[ug].slice(0, 3); if (R[ug][3]) L[ug].dos = R[ug][3]; } }); SAVE(KL, JSON.stringify(lc)); stats.loc = Object.keys(L).filter(function (u) { return L[u].loc; }).length; stats.nom = Object.keys(L).filter(function (u) { return L[u].loc && L[u].loc[0]; }).length; return B; });
   }).then(function (B) {
     // v5.28 : réserves MOE des logements passés en VTS (relues si VTS récente, réserve encore ouverte ou contrôle tournant)
     var KR = 'evolud_res_cache_v1', rc = {}; try { rc = JSON.parse(localStorage.getItem(KR) || '{}') || {}; } catch (e) { rc = {}; }
@@ -426,7 +430,7 @@ function run() {
     return seq.then(function () { return api({ action: 'sync', since: now, records: [{ c: 'params', id: 'gammaMaj', updatedAt: Date.now(), data: { id: 'gammaMaj', v: meta, updatedAt: Date.now(), by: by } }] }); }).then(function () { return stats; })
       .catch(function (e) { e.data = s; e.meta = meta; throw e; });
   }).then(function (st) {
-    msg('✅ <b>Mise à jour terminée</b> (' + TODAY.split('-').reverse().join('/') + ' à ' + HEURE + ')<br>' + st.log + ' logements · ' + st.bdc + ' bons de commande' + (st.bdc ? ' (' + (st.bdcX || 0) + ' avec codes / cotraitant / TVA / lot · ' + (st.bdcDate || 0) + ' avec date de validation)' : '') + '' + (st.bdc && !st.bdcX ? (function () { var d = ''; try { d = (localStorage.getItem('evolud_dbg_bdc2') || localStorage.getItem('evolud_dbg_bdc') || '') + (BST.noLink ? ' · ' + BST.noLink + ' sans lien vers le bon de commande' : ''); } catch (e) { } return '<br><span style="font-size:11px;color:#a33">Codes / cotraitant / TVA / lot non trouvés sur les bons de commande : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + ' · ' + st.trav + ' dates de travaux · ' + st.vte + ' RDV VTE' + (st.vts ? ' · ' + st.vts + ' VTS' : '') + (st.loc ? ' · ' + st.loc + ' locataires' : '') + (st.res ? ' · ' + st.res + ' réserves (' + st.resO + ' non validées)' : '') + '<div style="font-size:11px;color:#888;margin-top:4px">v6.19 · ' + (st.rec || 0) + ' logements réceptionnés dans Gamma' + (!st.rec && st.ph3 ? ' – étapes réception lues : ' + Object.keys(st.ph3).slice(0, 6).join(' / ').replace(/[<>]/g, '') : '') + '</div>' + (st.loc && st.nom < st.loc ? (function () { var d = ''; try { d = localStorage.getItem('evolud_dbg_nom') || ''; } catch (e) { } return '<br><span style="font-size:11px;color:#a33">' + (st.loc - (st.nom || 0)) + ' noms de locataires non trouvés (sur ' + st.loc + ') : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + '<br><span style="font-size:13px;color:#56627a">L\'appli se met à jour chez tout le monde à la prochaine synchro (⟳). Inutile de refaire aujourd\'hui.</span>' + nouvHtml(), 100);
+    msg('✅ <b>Mise à jour terminée</b> (' + TODAY.split('-').reverse().join('/') + ' à ' + HEURE + ')<br>' + st.log + ' logements · ' + st.bdc + ' bons de commande' + (st.bdc ? ' (' + (st.bdcX || 0) + ' avec codes / cotraitant / TVA / lot · ' + (st.bdcDate || 0) + ' avec date de validation)' : '') + '' + (st.bdc && !st.bdcX ? (function () { var d = ''; try { d = (localStorage.getItem('evolud_dbg_bdc2') || localStorage.getItem('evolud_dbg_bdc') || '') + (BST.noLink ? ' · ' + BST.noLink + ' sans lien vers le bon de commande' : ''); } catch (e) { } return '<br><span style="font-size:11px;color:#a33">Codes / cotraitant / TVA / lot non trouvés sur les bons de commande : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + ' · ' + st.trav + ' dates de travaux · ' + st.vte + ' RDV VTE' + (st.vts ? ' · ' + st.vts + ' VTS' : '') + (st.loc ? ' · ' + st.loc + ' locataires' : '') + (st.res ? ' · ' + st.res + ' réserves (' + st.resO + ' non validées)' : '') + '<div style="font-size:11px;color:#888;margin-top:4px">v6.76 · ' + (st.dosLus ? st.dosLus + ' dossiers lus · ' : '') + (window.__evoSaveKO ? '<b style="color:#a33">mémoire du navigateur pleine</b> · ' : '') + (st.rec || 0) + ' logements réceptionnés dans Gamma' + (!st.rec && st.ph3 ? ' – étapes réception lues : ' + Object.keys(st.ph3).slice(0, 6).join(' / ').replace(/[<>]/g, '') : '') + '</div>' + (st.loc && st.nom < st.loc ? (function () { var d = ''; try { d = localStorage.getItem('evolud_dbg_nom') || ''; } catch (e) { } return '<br><span style="font-size:11px;color:#a33">' + (st.loc - (st.nom || 0)) + ' noms de locataires non trouvés (sur ' + st.loc + ') : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + '<br><span style="font-size:13px;color:#56627a">L\'appli se met à jour chez tout le monde à la prochaine synchro (⟳). Inutile de refaire aujourd\'hui.</span>' + nouvHtml(), 100);
     btn('Fermer', close, true);
   }).catch(function (e) {
     if (e.message === 'LOGIN') { msg('⚠️ Tu n\'es pas connecté à Gamma. Connecte-toi puis touche à nouveau le bouton.', 100); btn('Fermer', close, true); return; }
