@@ -331,7 +331,7 @@ function run() {
     var KC = 'evolud_bdc_cache_v3', cache = {}; try { cache = JSON.parse(localStorage.getItem(KC) || '{}') || {}; } catch (e) { cache = {}; }
     var sig = function (o) { return (o.ph || []).map(function (p) { return p[0] + ':' + p[1]; }).join('|') + '#' + o.sc + '#' + o.forf; };
     var now0 = Date.now(), old = [], todo = ids.filter(function (ug) { var c = cache[ug]; if (!c || c.sig !== sig(L[ug])) return true; if (c.bdc && (c.bdc.sec || []).length && !(c.bdc.sec || []).some(function (x) { return x && x[3] && x[3].length; })) return true; /* v5.14 : relire une fois pour avoir le détail des lignes par rubrique */ if (now0 - (c.at || 0) > 14 * 864e5) old.push(ug); return false; });
-    old.sort(function (a, b) { return (cache[a].at || 0) - (cache[b].at || 0); }); todo = todo.concat(old.slice(0, 30));
+    old.sort(function (a, b) { return (cache[a].at || 0) - (cache[b].at || 0); }); /* v6.66 : plus de relecture « de contrôle » des bons déjà lus – un bon n'est relu que si son étape Gamma a changé */
     ids.forEach(function (ug) { if (cache[ug] && todo.indexOf(ug) < 0 && cache[ug].bdc) L[ug].bdc = cache[ug].bdc; });
     stats.cache = ids.length - todo.length;
     msg('3/4 – Bons de commande : ' + todo.length + ' à lire' + (stats.cache ? ' (' + stats.cache + ' déjà connus)' : '') + '…', 22);
@@ -350,12 +350,14 @@ function run() {
     // v5.24 : coordonnées des locataires (page Dossier) – lues une fois puis gardées en mémoire, contrôle tous les 30 jours
     var KL = 'evolud_loc_cache_v4', lc = {}; try { lc = JSON.parse(localStorage.getItem(KL) || '{}') || {}; } catch (e) { lc = {}; }
     var cand = Object.keys(L).filter(function (ug) { var o = L[ug]; return o.id && (o.bdc || o.deb || o.vteRdv || !(o.ph || []).every(function (p) { return /Annul/i.test(p[0]); })); });   /* v6.39 : tous les logements non annulés (fiches VTE) */
-    var todoL = cand.filter(function (ug) { var c = lc[ug]; return !c || (!c.v && (Date.now() - (c.at || 0)) > 12 * 36e5) || (Date.now() - (c.at || 0)) > 30 * 864e5 || (c.v && (!c.v[0] || !c.v[3]) && (Date.now() - (c.at || 0)) > 7 * 864e5); });
+    /* v6.66 : un dossier déjà lu n'est JAMAIS relu, sauf : jamais lu, lecture ratée (après 12 h), ou bon de commande sans date de validation (étape 6) encore */
+    var has6 = function (c) { return c && c.v && c.v[3] && (c.v[3].et || []).some(function (x) { return x[0] === 6 && x[3]; }); };
+    var todoL = cand.filter(function (ug) { var c = lc[ug]; if (!c) return true; if (!c.v) return (Date.now() - (c.at || 0)) > 12 * 36e5; if (has6(c)) return false; return !!L[ug].bdc && (Date.now() - (c.at || 0)) > 20 * 36e5; });
     /* v6.65 : d'abord les logements avec bon de commande sans étapes datées (date de validation), 200 dossiers par passage pour ne pas être bloqué par Gamma */
-    var pri = function (ug) { var c = lc[ug]; return L[ug].bdc && !(c && c.v && c.v[3] && (c.v[3].et || []).length) ? 0 : 1; };
+    var pri = function (ug) { return L[ug].bdc && !has6(lc[ug]) ? 0 : 1; };
     todoL.sort(function (a, b) { return pri(a) - pri(b); }); todoL = todoL.slice(0, 200);   /* v6.38 : nom manquant relu au plus 1 fois par semaine */
     /* v6.19 : étapes datées – complétées petit à petit (120 dossiers par jour au maximum), rien d'autre n'est relu */
-    todoL = todoL.concat(cand.filter(function (ug) { var c = lc[ug]; return c && c.v && c.v[3] && !(c.v[3].et || []).length && todoL.indexOf(ug) < 0; }).slice(0, Math.max(0, 200 - todoL.length)));   // v5.28.3 : relecture des noms manquants et des dossiers sans documents   // v5.24.3 : on relit les dossiers où le nom manque
+    /* v6.66 : supprimé – plus de relecture des dossiers déjà lus */   // v5.28.3 : relecture des noms manquants et des dossiers sans documents   // v5.24.3 : on relit les dossiers où le nom manque
     cand.forEach(function (ug) { if (lc[ug] && lc[ug].v) { L[ug].loc = lc[ug].v.slice(0, 3); if (lc[ug].v[3]) L[ug].dos = lc[ug].v[3]; } });
     stats.loc = cand.filter(function (u) { return L[u].loc; }).length; stats.nom = cand.filter(function (u) { return L[u].loc && L[u].loc[0]; }).length;
     if (!todoL.length) return B;
@@ -383,7 +385,7 @@ function run() {
     var todoR = candR.filter(function (ug) { var c = rc[ug], v = vtsD(L[ug]) || (c && c.vts) || TODAY; if (!c || (c.vts !== v && vtsD(L[ug]))) return true;
       if ((c.r || []).some(function (r) { return !r[2]; }) && (Date.now() - (c.at || 0)) > 3 * 864e5) return true;   /* v6.38 : tous les 3 jours */
       if (v >= lim && (Date.now() - (c.at || 0)) > 3 * 864e5) return true; oldR.push(ug); return false; });
-    oldR.sort(function (a, b) { return (rc[a].at || 0) - (rc[b].at || 0); }); todoR = todoR.concat(oldR.slice(0, 10));
+    oldR.sort(function (a, b) { return (rc[a].at || 0) - (rc[b].at || 0); }); /* v6.66 : plus de relecture « de contrôle » des réserves déjà lues (seules les réserves encore ouvertes sont suivies) */
     candR.forEach(function (ug) { if (rc[ug] && rc[ug].r && todoR.indexOf(ug) < 0) { L[ug].res = rc[ug].r || []; L[ug].resVts = rc[ug].vts; } });
     if (!todoR.length) { try { localStorage.setItem(KR, JSON.stringify(rc)); } catch (e) { } return B; }
     return pool(todoR, 3, function (ug) { return readReserves(L[ug].id); }, function (d, n) { msg('3/4 – Réserves MOE (logements en VTS) : <b>' + d + ' / ' + n + '</b>', 76 + 6 * d / n); })
