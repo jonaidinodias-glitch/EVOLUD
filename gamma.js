@@ -184,7 +184,22 @@ var BST = { noLink: 0, codes: 0 };
 function cotrOf(a) { a = String(a || '').toLowerCase(); return /insufflation|soufflage|flocons/.test(a) ? 'ISOWECK' : /vmc|ventilation|entr[ée]es d.air|extracteur|bouche/.test(a) ? 'GDS' : 'BBNE'; }
 function mergeBDC(R, M) {   // ajoute [code, cotraitant, TVA, lot, CEE] aux lignes du bon déjà lu
   var put = function (r) { if (r.length > 5 && r.slice(5).join('') !== '') return r; var v = M[nK(r[0]) + '|' + Number(r[1] || 0).toFixed(2)] || M[nK(r[0])]; return v ? r.slice(0, 5).concat(v) : r; };
-  R.l = (R.l || []).map(put); (R.sec || []).forEach(function (x) { x[3] = (x[3] || []).map(put); }); R.cmd = M.__cmd; return R;
+  R.l = (R.l || []).map(put); (R.sec || []).forEach(function (x) { x[3] = (x[3] || []).map(put); }); R.cmd = M.__cmd; if (M.__ded) { R.ded = M.__ded; R.dedT = M.__dedT; R.dedL = M.__dedL; } return R;
+}
+/* v6.63 (fait par Saïd) : vraie DATE D'ÉDITION du bon de commande, lue sur la page du bon (visualisation_bdc).
+   Priorité : « édité / généré / créé / émis / signé / validé / commandé le JJ/MM/AAAA », puis « Date (de commande / d'édition / …) : JJ/MM/AAAA »,
+   puis la 1re date de la page hors tableau des articles. Le texte trouvé est gardé (dedT) pour contrôle. */
+function pageDate(d) {
+  if (!d || !d.body) return null;
+  var T = '', w = d.createTreeWalker(d.body, NodeFilter.SHOW_TEXT), n, inTab = '';
+  while ((n = w.nextNode())) { var pe = n.parentElement; if (pe && /^(SCRIPT|STYLE|OPTION)$/.test(pe.tagName)) continue; var t = (n.textContent || '').replace(/\s+/g, ' ').trim(); if (!t) continue; T += ' ' + t; if (!(pe && pe.closest && pe.closest('table'))) inTab += ' ' + t; }
+  var iso = function (m) { var j = ('0' + m[1]).slice(-2), mo = ('0' + m[2]).slice(-2); return +m[3] > 2015 && +mo >= 1 && +mo <= 12 && +j >= 1 && +j <= 31 ? m[3] + '-' + mo + '-' + j : ''; };
+  var R = [/((?:[ée]dit|g[ée]n[ée]r|cr[ée]{1,2}|[ée]mi|sign|valid|command|[ée]tabli)[a-zé]*\s+le\s*:?\s*)(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/i,
+           /(date\s*(?:de\s*(?:la\s*|l['’]\s*)?)?(?:commande|[ée]dition|cr[ée]ation|validation|bon|[ée]mission|signature|du bon)?\s*:?\s*)(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/i];
+  for (var k = 0; k < R.length; k++) { var m = T.match(R[k]); if (m) { var v = iso([0, m[2], m[3], m[4]]); if (v) return { d: v, t: T.substr(Math.max(0, m.index - 30), 110).trim() }; } }
+  var m2 = inTab.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (m2) { var v2 = iso(m2); if (v2) return { d: v2, t: '(1re date de la page) ' + inTab.substr(Math.max(0, m2.index - 40), 100).trim() }; }
+  try { localStorage.setItem('evolud_dbg_ded', T.slice(0, 600)); } catch (e) { }
+  return null;
 }
 function bdcLinks(doc, raw, id) {
   var S = {}, re = /module=visualisation_bdc[^"'\s<>]*?commande=(\d+)/gi, m;
@@ -198,8 +213,8 @@ function readBDC(id, doc) {
   return getCmds.then(function (C) {
     if (!C.length) { BST.noLink++; return null; }
     return Promise.all(C.map(function (c) { return getDoc(BASE + '?module=visualisation_bdc&id_ug=' + id + '&commande=' + c).catch(function () { return null; }); })).then(function (D) {
-      var M = { __cmd: C.join(',') }, n = 0;
-      D.forEach(function (d) { if (!d) return;
+      var M = { __cmd: C.join(',') }, n = 0, DD = [];
+      D.forEach(function (d, k) { if (!d) return; var pd = pageDate(d); if (pd) DD.push([pd.d, C[k], pd.t]);
         [].slice.call(d.querySelectorAll('table')).forEach(function (tab) {
           var o = colsOf(tab); if (!o || !o.H) return; var H = o.H, f = function (re) { for (var i = 0; i < H.length; i++) if (re.test(H[i])) return i; return -1; };
           var iA = f(/article|d[ée]signation/), iP = f(/prix/), iT = f(/tva/), iC = f(/cee/), iCo = f(/co-?\s*traitant|entreprise/), iL = f(/^lots?\b/);
@@ -215,7 +230,8 @@ function readBDC(id, doc) {
             M[nK(mm[2]) + '|' + num(pu).toFixed(2)] = v; M[nK(mm[2])] = M[nK(mm[2])] || v; n++; });
         }); });
       if (n) BST.codes++;
-      return n ? M : null;
+      if (DD.length) { DD.sort(function (a, b) { return a[0] < b[0] ? -1 : 1; }); M.__ded = DD[0][0]; M.__dedT = DD[0][2]; M.__dedL = DD.map(function (x) { return x[0] + ' (cde ' + x[1] + ')'; }).join(', '); BST.ded = (BST.ded || 0) + 1; }
+      return (n || DD.length) ? M : null;
     });
   }).catch(function () { return null; });
 }
@@ -322,8 +338,11 @@ function run() {
       .then(function (B) { Object.keys(B).forEach(function (ug) { cache[ug] = { sig: sig(L[ug]), bdc: B[ug] || null, at: Date.now() }; }); try { localStorage.setItem(KC, JSON.stringify(cache)); } catch (e) { }
         // v6.18.1 : on complète UNIQUEMENT les bons qui n'ont pas encore leurs codes (page « bon de commande »), une seule fois par logement – rien d'autre n'est relu
         var need = ids.filter(function (ug) { var c = cache[ug], b = c && c.bdc; return b && !b.cx && (b.l || []).length && !(b.l || []).some(function (r) { return r.length > 5; }); });
+        /* v6.63 : date d'édition des bons déjà connus – cherchée une fois par bon (150 par lancement au maximum, pour ne pas surcharger Gamma) */
+        var needD = ids.filter(function (ug) { var c = cache[ug], b = c && c.bdc; return b && (b.l || []).length && !b.dx && need.indexOf(ug) < 0; }).slice(0, 150);
+        need = need.concat(needD);
         if (!need.length) return B;
-        return pool(need, 6, function (ug) { return readBDC(L[ug].id, null).then(function (M) { var b = cache[ug].bdc; b.cx = 1; if (M) mergeBDC(b, M); return b; }); }, function (d, n) { msg('3/4 – Codes / TVA des bons de commande : <b>' + d + ' / ' + n + '</b>', 22 + 58 * d / n); })
+        return pool(need, 3, function (ug) { return readBDC(L[ug].id, null).then(function (M) { var b = cache[ug].bdc; b.cx = 1; b.dx = 1; if (M) mergeBDC(b, M); return b; }); }, function (d, n) { msg('3/4 – Codes, TVA et dates des bons de commande : <b>' + d + ' / ' + n + '</b>', 22 + 58 * d / n); })
           .then(function (E) { Object.keys(E).forEach(function (ug) { if (E[ug]) { cache[ug].bdc = E[ug]; L[ug].bdc = E[ug]; } }); try { localStorage.setItem(KC, JSON.stringify(cache)); } catch (e) { } return B; }); });
   }).then(function (B) {
     Object.keys(B).forEach(function (ug) { if (B[ug]) L[ug].bdc = B[ug]; });
@@ -369,7 +388,7 @@ function run() {
     });
   }).then(function (B) {
     stats.res = 0; stats.resO = 0; Object.keys(L).forEach(function (ug) { (L[ug].res || []).forEach(function (r) { stats.res++; if (!r[2]) stats.resO++; }); });
-    stats.bdcLien = BST.codes; stats.bdcSansLien = BST.noLink; Object.keys(L).forEach(function (ug) { if (L[ug].bdc) { stats.bdc++; if ((L[ug].bdc.l || []).some(function (r) { return r.length > 5; })) stats.bdcX = (stats.bdcX || 0) + 1; } });
+    stats.bdcLien = BST.codes; stats.bdcDate = 0; Object.keys(L).forEach(function (ug) { if (L[ug].bdc && L[ug].bdc.ded) stats.bdcDate++; });   /* v6.63 */  stats.bdcSansLien = BST.noLink; Object.keys(L).forEach(function (ug) { if (L[ug].bdc) { stats.bdc++; if ((L[ug].bdc.l || []).some(function (r) { return r.length > 5; })) stats.bdcX = (stats.bdcX || 0) + 1; } });
     try { diffGamma(L); } catch (e) { NOUV = []; }
     msg('4/4 – Envoi vers Évolud…', 82);
     /* v6.48 (fait par Saïd OUFQIR) : envoi rapide. Les logements sont rangés dans des « tiroirs » fixes (selon leur n° UG) ;
@@ -401,7 +420,7 @@ function run() {
     return seq.then(function () { return api({ action: 'sync', since: now, records: [{ c: 'params', id: 'gammaMaj', updatedAt: Date.now(), data: { id: 'gammaMaj', v: meta, updatedAt: Date.now(), by: by } }] }); }).then(function () { return stats; })
       .catch(function (e) { e.data = s; e.meta = meta; throw e; });
   }).then(function (st) {
-    msg('✅ <b>Mise à jour terminée</b> (' + TODAY.split('-').reverse().join('/') + ' à ' + HEURE + ')<br>' + st.log + ' logements · ' + st.bdc + ' bons de commande' + (st.bdc ? ' (' + (st.bdcX || 0) + ' avec codes / cotraitant / TVA / lot)' : '') + (st.bdc && !st.bdcX ? (function () { var d = ''; try { d = (localStorage.getItem('evolud_dbg_bdc2') || localStorage.getItem('evolud_dbg_bdc') || '') + (BST.noLink ? ' · ' + BST.noLink + ' sans lien vers le bon de commande' : ''); } catch (e) { } return '<br><span style="font-size:11px;color:#a33">Codes / cotraitant / TVA / lot non trouvés sur les bons de commande : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + ' · ' + st.trav + ' dates de travaux · ' + st.vte + ' RDV VTE' + (st.vts ? ' · ' + st.vts + ' VTS' : '') + (st.loc ? ' · ' + st.loc + ' locataires' : '') + (st.res ? ' · ' + st.res + ' réserves (' + st.resO + ' non validées)' : '') + '<div style="font-size:11px;color:#888;margin-top:4px">v6.19 · ' + (st.rec || 0) + ' logements réceptionnés dans Gamma' + (!st.rec && st.ph3 ? ' – étapes réception lues : ' + Object.keys(st.ph3).slice(0, 6).join(' / ').replace(/[<>]/g, '') : '') + '</div>' + (st.loc && st.nom < st.loc ? (function () { var d = ''; try { d = localStorage.getItem('evolud_dbg_nom') || ''; } catch (e) { } return '<br><span style="font-size:11px;color:#a33">' + (st.loc - (st.nom || 0)) + ' noms de locataires non trouvés (sur ' + st.loc + ') : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + '<br><span style="font-size:13px;color:#56627a">L\'appli se met à jour chez tout le monde à la prochaine synchro (⟳). Inutile de refaire aujourd\'hui.</span>' + nouvHtml(), 100);
+    msg('✅ <b>Mise à jour terminée</b> (' + TODAY.split('-').reverse().join('/') + ' à ' + HEURE + ')<br>' + st.log + ' logements · ' + st.bdc + ' bons de commande' + (st.bdc ? ' (' + (st.bdcX || 0) + ' avec codes / cotraitant / TVA / lot · ' + (st.bdcDate || 0) + ' avec date d\'édition)' : '') + (st.bdc && !st.bdcDate ? (function () { var d = ''; try { d = localStorage.getItem('evolud_dbg_ded') || ''; } catch (e) { } return d ? '<br><span style="font-size:11px;color:#a33">Date d\'édition non trouvée sur les bons. Début de page : ' + d.slice(0, 200).replace(/</g, '&lt;') + '</span>' : ''; })() : '') + (st.bdc && !st.bdcX ? (function () { var d = ''; try { d = (localStorage.getItem('evolud_dbg_bdc2') || localStorage.getItem('evolud_dbg_bdc') || '') + (BST.noLink ? ' · ' + BST.noLink + ' sans lien vers le bon de commande' : ''); } catch (e) { } return '<br><span style="font-size:11px;color:#a33">Codes / cotraitant / TVA / lot non trouvés sur les bons de commande : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + ' · ' + st.trav + ' dates de travaux · ' + st.vte + ' RDV VTE' + (st.vts ? ' · ' + st.vts + ' VTS' : '') + (st.loc ? ' · ' + st.loc + ' locataires' : '') + (st.res ? ' · ' + st.res + ' réserves (' + st.resO + ' non validées)' : '') + '<div style="font-size:11px;color:#888;margin-top:4px">v6.19 · ' + (st.rec || 0) + ' logements réceptionnés dans Gamma' + (!st.rec && st.ph3 ? ' – étapes réception lues : ' + Object.keys(st.ph3).slice(0, 6).join(' / ').replace(/[<>]/g, '') : '') + '</div>' + (st.loc && st.nom < st.loc ? (function () { var d = ''; try { d = localStorage.getItem('evolud_dbg_nom') || ''; } catch (e) { } return '<br><span style="font-size:11px;color:#a33">' + (st.loc - (st.nom || 0)) + ' noms de locataires non trouvés (sur ' + st.loc + ') : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + '<br><span style="font-size:13px;color:#56627a">L\'appli se met à jour chez tout le monde à la prochaine synchro (⟳). Inutile de refaire aujourd\'hui.</span>' + nouvHtml(), 100);
     btn('Fermer', close, true);
   }).catch(function (e) {
     if (e.message === 'LOGIN') { msg('⚠️ Tu n\'es pas connecté à Gamma. Connecte-toi puis touche à nouveau le bouton.', 100); btn('Fermer', close, true); return; }
