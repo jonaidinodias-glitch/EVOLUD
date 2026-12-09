@@ -1,0 +1,28 @@
+Évolud v6.60 – fait par Saïd (09/12/2026) – base : v6.59
+
+1) BONS DE COMMANDE (écran 📄 Bons de commande, #/bdc)
+- Par défaut, l'écran et les 2 téléchargements (tableau détaillé + récap) ne prennent que les bons
+  VALIDÉS PAR LE CLIENT et avec un montant > 0.
+  « Validé » = date saisie sur la fiche logement (« Commande validée par le client le »), sinon étape Gamma 6
+  « Validation de commande TCE », sinon la règle commande + PGC déjà en place dans l'appli.
+- Bouton « Tous les bons » pour revenir à l'ancien affichage.
+- Nouvelle colonne « Validé client le » (écran + récap Excel).
+- Les lignes sans quantité ou à 0 € ne sont plus exportées (tableau détaillé) ; « Nb lignes » = lignes avec valeur.
+
+2) SOFFITE PLACO = « Réalisation d'une gaine technique d'angle non démontable » (bon de commande, lot VMC, ml)
+- VTE : la prestation « Soffite placo » a maintenant une case quantité en ml, avec le libellé du bon de commande rappelé.
+- Écran 💶 Réel VTE ↔ bons de commande + son export : nouveau poste « Soffite / gaine technique » (ml) :
+  réel = quantité VTE du soffite ; commandé = lignes du BdC en ml contenant « gaine technique », « soffite »
+  ou « coffrage … gaine/VMC/réseau/conduit ».
+
+FICHIERS MODIFIÉS (GitHub, dépôt EVOLUD) : v6.js.enc, diagam.js, sw.js (cache evolud-v660).
+IMPORTANT : sur GitHub, v6.js.enc était resté en v6.58 → ce v6.js.enc contient AUSSI ce qui manquait de la v6.59.
+
+TESTÉ (Chrome sur ordinateur, copie complète de l'appli + ces fichiers, utilisateur conducteur simulé, bons de test) :
+- aucune erreur JavaScript ;
+- écran bons de commande : 2 bons validés sur 3 affichés, colonne « Validé client » OK, bouton « Tous les bons » OK ;
+- tableau détaillé : la ligne à 0 € n'est plus exportée ;
+- VTE : case ml sous « Soffite placo », quantité enregistrée ;
+- Réel ↔ BdC : soffite VTE 3,2 ml comparé à la gaine technique du BdC 3,5 ml.
+PAS TESTÉ : iPhone, vrai serveur (synchro), vrais bons Gamma (si une ligne n'est pas reconnue, m'envoyer son libellé exact).
+EN CAS DE PROBLÈME : remettre sur GitHub v6.js.enc, diagam.js et sw.js de la v6.59.
