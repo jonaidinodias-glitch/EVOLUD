@@ -1,0 +1,16 @@
+Évolud v6.60.1 – fait par Saïd (09/12/2026) – base : v6.60
+
+CORRECTIF : l'écran Bons de commande affichait « Seulement validés par le client (0) ».
+Cause : l'étape Gamma n°6 « Validation de commande TCE » n'est lue que pour quelques dossiers.
+Nouvelle règle « validé par le client » (dans cet ordre) :
+ 1. date saisie sur la fiche logement (« Commande validée par le client le ») → validé ;
+ 2. étape Gamma « Annulé » → non ;
+ 3. une étape Gamma « Attente validation de commande TCE » ou « Attente réception chiffrage MOE » → NON validé ;
+ 4. sinon, logement avec un bon de commande Gamma → validé (« Oui (Gamma) »).
+Récap Excel : nouvelle colonne « Étapes Gamma » pour contrôler la règle logement par logement.
+
+FICHIERS À METTRE SUR GITHUB : v6.js.enc, sw.js (cache evolud-v6601). diagam.js inchangé depuis la v6.60.
+TESTÉ (Chrome ordinateur, conducteur simulé, 5 bons de test) : 3 validés affichés (1 date fiche, 2 Gamma),
+2 en attente (validation TCE, chiffrage MOE) exclus ; aucune erreur JavaScript.
+PAS TESTÉ : vraies étapes Gamma sur le téléphone (libellés exacts à confirmer avec le récap Excel).
+EN CAS DE PROBLÈME : remettre v6.js.enc et sw.js de la v6.60.
