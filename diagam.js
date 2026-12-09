@@ -4829,6 +4829,14 @@ function plPull() { try { var m = plMeta(); if (!m || !m.n || plVu === m.le) ret
   try { toast('📊 Planning partagé reçu : ' + (d.nom || '') + (d.par ? ' (chargé par ' + d.par + ')' : '')); } catch (e) { }
   try { if (typeof render === 'function') setTimeout(render, 300); } catch (e) { } } catch (e) { console.warn('plPull', e); } }
 setTimeout(function () { plPull(); plPush(); }, 3000); setInterval(function () { plPull(); plPush(); }, 8000);
+/* v6.72 : contrôle visible dans Plus – quel planning a cet appareil (à comparer PC / téléphone) + reprise forcée du planning du serveur */
+function plInfo() { var X = XL0(), p = PL(), m = plMeta(), n = function (o) { return o ? Object.keys(o).length : 0; }, f = function (d) { return d ? String(d).slice(0, 16).replace('T', ' ') : '—'; };
+  var vte = 0; try { vte = donnees().L.filter(function (o) { return o.vte; }).length; } catch (e) { }
+  return '<div id="v672" class="card small" style="margin-top:10px"><b>📊 Planning de cet appareil</b> · VTE comptées : <b>' + vte + '</b><br>Graphiques : ' + n(p && p.V) + ' dates (' + ((p && p.nom) || '—') + ', ' + f(p && p.le) + ')<br>Import appli : ' + n(X.V) + ' dates (' + (((window.__xldSrc || {}).nom) || 'intégré') + ', ' + f((window.__xldSrc || {}).le) + ')<br>Serveur : ' + (m ? (m.nom || '') + ', ' + f(m.le) + ' (par ' + (m.par || '?') + ')' : 'rien') + '<br><button class="btn sm sec" id="v672b" style="margin-top:6px">🔁 Reprendre le planning du serveur</button></div>'; }
+function plPlus() { try { if (!/^#\/plus/.test(location.hash || '')) return; var a = document.getElementById('app'); if (!a || document.getElementById('v672')) return; a.insertAdjacentHTML('beforeend', plInfo());
+  document.getElementById('v672b').onclick = function () { if (!plMeta()) { try { toast('Aucun planning sur le serveur : charge-le depuis l\'écran Graphiques (📥)'); } catch (e) { } return; } try { localStorage.removeItem(KPL); } catch (e) { } PLC = null; plVu = ''; plPull(); setTimeout(function () { try { var x = document.getElementById('v672'); if (x) x.remove(); plPlus(); toast('Planning repris du serveur'); } catch (e) { } }, 800); }; } catch (e) { } }
+window.addEventListener('hashchange', function () { setTimeout(plPlus, 600); }); setInterval(plPlus, 2000);
+setTimeout(function () { try { if (typeof routes !== 'undefined' && routes.plus && !routes.plus.__v672) { var pl0 = routes.plus; routes.plus = function () { var o = pl0.apply(this, arguments); try { var x = document.getElementById('v672'); if (x) x.remove(); plPlus(); } catch (e) { } return o; }; routes.plus.__v672 = 1; } } catch (e) { } }, 1500);
 function chargerPlanning(f) {
   var dit = function (m) { try { toast(m); } catch (e) { alert(m); } };
   if (typeof DecompressionStream === 'undefined') return dit('Ce téléphone est trop ancien pour lire le fichier ici : charge-le depuis le PC.');
