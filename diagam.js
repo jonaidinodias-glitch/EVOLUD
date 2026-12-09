@@ -4658,7 +4658,11 @@ var XL0 = function () { return typeof XLD !== 'undefined' ? XLD : (window.EVO_XL
 /* v6.58 : l'écran lit lui-même le planning Excel (bouton 📥) quand l'import de l'appli n'a pas gardé les dates VTE – fait par Saïd */
 var KPL = 'evo_graph_planning_v1', PLC = null;
 var PL = function () { if (PLC) return PLC; try { PLC = JSON.parse(localStorage.getItem(KPL) || 'null'); } catch (e) { PLC = null; } return PLC; };
-var XL = function () { var X = XL0(), p = PL(); if (p && p.V && (!X.V || !Object.keys(X.V).length || String(p.le || '') >= String((window.__xldSrc || {}).le || ''))) { var o = Object.assign({}, X); o.V = p.V; o.Y = p.Y; o.M = p.M; return o; } return X; };
+/* v6.71 (fait par Saïd) : les 2 plannings chargés (bouton 📥 des Graphiques et import de l'appli) sont FUSIONNÉS au lieu de se remplacer :
+   pour chaque logement, la date du planning le plus récent ; sinon celle de l'autre. Avant, selon le dernier chargé, l'accueil passait de 414 à 392 VTE. */
+var XL = function () { var X = XL0(), p = PL(); if (!(p && p.V)) return X; if (!X.V || !Object.keys(X.V).length) { var o0 = Object.assign({}, X); o0.V = p.V; o0.Y = p.Y; o0.M = p.M; return o0; }
+  var pNew = String(p.le || '') >= String((window.__xldSrc || {}).le || ''), o = Object.assign({}, X), m = function (a, b) { return Object.assign({}, a || {}, b || {}); };
+  o.V = pNew ? m(X.V, p.V) : m(p.V, X.V); o.Y = pNew ? m(X.Y, p.Y) : m(p.Y, X.Y); o.M = pNew ? m(X.M, p.M) : m(p.M, X.M); return o; };
 var PREST = ['PE', 'PORTE BS', 'PORTE FENETRE', 'MEXT', 'VELUX', 'Création trappes BP', 'Création trappes BS', 'Rampant escalier', 'Rampant comble', 'Dégagement', 'Plafond sdb', 'Détalonnage', 'GC', 'Plafond droit BS', 'Murs froids', 'Instal VMR', 'Instal VMC', 'Rempl VMC', 'Soufflage BP', 'Soufflage BS', 'Réfection plancher', 'Débarras des combles', 'Main courante escalier'];
 var nzk = function (s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, ''); };
 var PK = {}; PREST.forEach(function (p) { PK[nzk(p)] = p; });
