@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Évolud – mise à jour</title>
+<style>
+  body { font: 16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #1f3864; color: #fff; margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+  .b { text-align: center; padding: 24px; max-width: 420px; }
+  .r { width: 48px; height: 48px; border: 5px solid rgba(255,255,255,.25); border-top-color: #e8892b; border-radius: 50%; margin: 0 auto 18px; animation: t 1s linear infinite; }
+  @keyframes t { to { transform: rotate(360deg); } }
+  small { opacity: .7; display: block; margin-top: 18px; }
+</style>
+</head>
+<body>
+<div class="b">
+  <div class="r"></div>
+  <div id="m"><b>Mise à jour d'Évolud…</b><br>Ne ferme pas cette page, ça prend quelques secondes.</div>
+  <small>Tes données restent sur l'appareil. Évolud Chantier · conçu et développé par Saïd OUFQIR</small>
+</div>
+<script>
+/* maj.html – équivalent d'un « Ctrl + F5 » complet, pour PC et téléphone : enlève l'ancienne version en mémoire
+   (service worker + cache des fichiers), SANS toucher aux données (localStorage, base locale, photos), puis rouvre l'appli. */
+(async function () {
+  var m = document.getElementById('m');
+  try { if ('serviceWorker' in navigator) { var R = await navigator.serviceWorker.getRegistrations(); for (var i = 0; i < R.length; i++) { try { await R[i].unregister(); } catch (e) { } } } } catch (e) { }
+  try { if (window.caches) { var K = await caches.keys(); for (var j = 0; j < K.length; j++) { if (K[j] !== 'evolud-img') { try { await caches.delete(K[j]); } catch (e) { } } } } } catch (e) { }
+  m.innerHTML = '<b>✅ Évolud est à jour</b><br>Ouverture de l\'appli…';
+  setTimeout(function () { location.replace('./?maj=' + Date.now() + '#/home'); }, 1200);
+})();
+</script>
+</body>
+</html>

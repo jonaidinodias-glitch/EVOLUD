@@ -4810,6 +4810,21 @@ function lireXlsx(buf) {
         B[S[j][0]] = R; });
       return B; }); });
 }
+/* v6.68 (fait par Saïd) : le planning lu ici (bouton 📥 de l'écran Graphiques) est PARTAGÉ par le serveur avec tous les appareils.
+   Avant, il restait sur l'appareil qui l'avait chargé → l'accueil comptait 414 VTE sur le PC et 392 sur le téléphone. */
+var plMeta = function () { try { var m = (DB.params || {}).xlgMeta; return m && !m.deleted && m.v ? m.v : null; } catch (e) { return null; } };
+function plPush() { try { if (typeof ME === 'undefined' || !ME || typeof upsert !== 'function') return; var o = PL(); if (!o || !o.V || !o.le) return; var m = plMeta(); if (m && String(m.le) >= String(o.le)) return;
+  var st = JSON.stringify({ V: o.V, Y: o.Y, M: o.M, nom: o.nom, le: o.le, par: (ME && ME.nom) || '' }), SZ = 30000, n = Math.ceil(st.length / SZ);
+  for (var i = 0; i < n; i++) upsert('params', { id: 'xlgD' + (i + 1), v: st.slice(i * SZ, (i + 1) * SZ) }, true);
+  upsert('params', { id: 'xlgMeta', v: { le: o.le, nom: o.nom, par: (ME && ME.nom) || '', n: n } });
+  try { if (typeof sync === 'function') sync(); } catch (e) { } } catch (e) { console.warn('plPush', e); } }
+var plVu = '';
+function plPull() { try { var m = plMeta(); if (!m || !m.n || plVu === m.le) return; var o = PL(); if (o && String(o.le || '') >= String(m.le)) { plVu = m.le; return; }
+  var st = ''; for (var i = 1; i <= m.n; i++) { var r = (DB.params || {})['xlgD' + i]; if (!r || r.deleted || typeof r.v !== 'string') return; st += r.v; }
+  var d = JSON.parse(st); if (!d || !d.V) return; plVu = m.le; PLC = d; try { localStorage.setItem(KPL, st); } catch (e) { }
+  try { toast('📊 Planning partagé reçu : ' + (d.nom || '') + (d.par ? ' (chargé par ' + d.par + ')' : '')); } catch (e) { }
+  try { if (typeof render === 'function') setTimeout(render, 300); } catch (e) { } } catch (e) { console.warn('plPull', e); } }
+setTimeout(function () { plPull(); plPush(); }, 3000); setInterval(function () { plPull(); plPush(); }, 8000);
 function chargerPlanning(f) {
   var dit = function (m) { try { toast(m); } catch (e) { alert(m); } };
   if (typeof DecompressionStream === 'undefined') return dit('Ce téléphone est trop ancien pour lire le fichier ici : charge-le depuis le PC.');
@@ -4819,7 +4834,7 @@ function chargerPlanning(f) {
     if (n < 50) throw new Error('onglet « Infos Dossiers » ou colonne « Date VTE » introuvable (' + n + ' dates)');
     var o = { V: X.V, Y: X.Y, M: X.M, nom: f.name, le: new Date().toISOString() }; PLC = o;
     try { localStorage.setItem(KPL, JSON.stringify(o)); } catch (e) { dit('Planning gardé jusqu\'à la fermeture de l\'appli seulement (mémoire pleine)'); }
-    dit('✅ Planning lu : ' + n + ' dates VTE'); page();
+    dit('✅ Planning lu : ' + n + ' dates VTE – partagé avec tous les appareils'); plPush(); page();
   }).catch(function (e) { console.warn('graphes : lecture planning', e); dit('Lecture impossible : ' + (e && e.message || e)); });
 }
 function telecharger() {
