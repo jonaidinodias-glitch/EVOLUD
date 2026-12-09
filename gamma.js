@@ -411,12 +411,12 @@ function run() {
       for (var k = 0; k < PAR; k++) slots.push(txt.slice(k * SLOT, (k + 1) * SLOT)); if (txt.length > PAR * SLOT) trop = true; });
     slots.push('}');
     if (trop) { slots = []; for (var i2 = 0; i2 < s.length; i2 += SLOT) slots.push(s.slice(i2, i2 + SLOT)); NB = 0; }   /* secours : ancien découpage */
-    var now = Date.now(), by = C.n || '', H = slots.map(hsh), tout = !ST.H || ST.N !== NB || ST.n !== slots.length || (Date.now() - (ST.plein || 0)) > 7 * 864e5;
+    var now = Date.now(), by = C.n || '', H = slots.map(hsh), tout = true;   /* v6.74 (fait par Saïd) : TOUT est renvoyé à chaque fois. L'envoi « seulement ce qui a changé » pouvait mélanger des morceaux de 2 envois → données illisibles dans l'appli (09/12) */
     /* un tiroir dont un morceau a changé est renvoyé en entier (ses 2 morceaux viennent toujours du même envoi) */
     var garde = slots.map(function (p, k) { if (tout || ST.H[k] !== H[k]) return false; if (NB && k >= 1 && k <= NB * PAR) { var b0 = 1 + Math.floor((k - 1) / PAR) * PAR; for (var q = b0; q < b0 + PAR; q++) if (ST.H[q] !== H[q]) return false; } return true; });
-    var recs = []; slots.forEach(function (p, k) { if (garde[k]) return; recs.push({ c: 'params', id: 'gammaD' + (k + 1), updatedAt: now, data: { id: 'gammaD' + (k + 1), v: p, updatedAt: now, by: by } }); });
+    var recs = []; slots.forEach(function (p, k) { if (garde[k]) return; recs.push({ c: 'params', id: 'gammaD' + (k + 1), updatedAt: now, data: { id: 'gammaD' + (k + 1), v: p, updatedAt: now, by: by, run: now } }); });
     var nAv = Math.max(ST.n || 0, tout ? slots.length + 15 : 0); for (var k2 = slots.length + 1; k2 <= nAv; k2++) recs.push({ c: 'params', id: 'gammaD' + k2, updatedAt: now, data: { id: 'gammaD' + k2, v: '', deleted: true, updatedAt: now, by: by } });
-    var meta = { date: TODAY, heure: HEURE, par: by, n: slots.length, stats: stats, ts: now, envoyes: recs.length, nouv: NOUV === null ? null : (NOUV || []).slice(0, 200).map(function (x) { return x.replace(/<[^>]+>/g, ''); }) };
+    var meta = { run: now, date: TODAY, heure: HEURE, par: by, n: slots.length, stats: stats, ts: now, envoyes: recs.length, nouv: NOUV === null ? null : (NOUV || []).slice(0, 200).map(function (x) { return x.replace(/<[^>]+>/g, ''); }) };
     var send = [], cur = [], taille = 0; recs.forEach(function (r) { var t = (r.data.v || '').length + 200; if (cur.length && (taille + t > 90000 || cur.length >= 40)) { send.push(cur); cur = []; taille = 0; } cur.push(r); taille += t; }); if (cur.length) send.push(cur);   /* paquets de ~90 Ko maximum */
     var fait = 0, total = send.length;
     msg('4/4 – Envoi vers Évolud : ' + (total ? total + ' paquet(s) à envoyer (' + recs.length + ' morceau(x) modifié(s) sur ' + slots.length + ')' : 'rien n\'a changé, envoi express'), 84);
