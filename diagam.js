@@ -2068,7 +2068,7 @@ var okPh = function (p) { if (!p) return false; var t = (String(p[0] || '') + ' 
 var annule = function (ug) { try { var X = window.EVO_XLD || {}; return (X.A || []).indexOf(String(ug)) >= 0 || /^annul/i.test(((X.D || {})[ug] || [])[0] || ''); } catch (e) { return false; } };
 var dansCh = function (ug) { try { return typeof inCh === 'function' ? inCh(ug) : true; } catch (e) { return true; } };
 var chDe = function (ug) { try { return window.PDC && PDC.chOf ? PDC.chOf(ug) : ''; } catch (e) { return ''; } };
-var CHN = { E1: 'Évolud 1', E2: 'Évolud 2', P: '2027-28' };
+var CHN = { E1: 'Évolud 1', E2: 'Évolud 2', E3: 'Évolud 3', P: '2027-28' };
 function tousUg() { try { return (SEED.logements || []).map(function (s) { return String(s.ug); }); } catch (e) { return Object.keys(window.GAMMA || {}); } }
 function finRows() { try { var R = {}; FIN.previsions(FIN.agg()).rows.forEach(function (r) { R[r.ug] = r; }); return R; } catch (e) { return {}; } }
 
@@ -3812,7 +3812,7 @@ var eur = function (n) { return Math.round(n || 0).toLocaleString('fr-FR') + ' �
 var kE = function (n) { n = Math.round(n || 0); return Math.abs(n) >= 1000 ? (Math.round(n / 100) / 10).toLocaleString('fr-FR') + ' k€' : n.toLocaleString('fr-FR') + ' €'; };
 var num = function (x) { var v = parseFloat(String(x == null ? '' : x).replace(/\s/g, '').replace(',', '.')); return isNaN(v) ? null : v; };
 var lg = function (ug) { try { return log(ug) || {}; } catch (e) { return {}; } };
-var POSTES = [['sBP', 'Soufflage BP', 'm²'], ['sBS', 'Soufflage BS', 'm²'], ['rEsc', 'Rampant escalier', 'm²'], ['rCom', 'Rampant combles', 'm²'], ['plan', 'Réfection plancher', 'm²'], ['men', 'Fenêtres', 'm²'], ['Porte BS', 'Porte BS', 'm²'], ['mur', 'Murs froids', 'm²'], ['rad', 'Radiateurs', 'u']];
+var POSTES = [['sBP', 'Soufflage BP', 'm²'], ['sBS', 'Soufflage BS', 'm²'], ['rEsc', 'Rampant escalier', 'm²'], ['rCom', 'Rampant combles', 'm²'], ['plan', 'Réfection plancher', 'm²'], ['men', 'Fenêtres', 'm²'], ['Porte BS', 'Porte BS', 'm²'], ['mur', 'Murs froids', 'm²'], ['rad', 'Radiateurs', 'u'], ['sof', 'Soffite / gaine technique', 'ml']];   // v6.60 : soffite (VTE) = « gaine technique d'angle non démontable » (BdC, lot VMC, ml)
 var NOM = {}; POSTES.forEach(function (p) { NOM[p[0]] = p; });
 /* lignes du bon de commande */
 function lignesBdc(ug) {
@@ -3827,6 +3827,7 @@ function classe(l) {
   var m2 = /^m\s*2|m²/i.test(l.u.trim()), u = /^(u|ens|pce|pièce|unit)/i.test(l.u.trim());
   if (m2) { try { var k = window.EVO_M6 && EVO_M6.classify(l.a, l.c); if (k) return k; } catch (e) { } if (/mur|doublage|iti\b|isolation.{0,20}(int|paroi|mur)/i.test(l.a) && !/d[ée]pose/i.test(l.a)) return 'mur'; return null; }
   if (u && /radiateur/i.test(l.a) && !/d[ée]pose|purge/i.test(l.a)) return 'rad';
+  if (/^m\s*l\b|^ml$|^m\.?l\.?$|mètre lin|metre lin/i.test(l.u.trim()) && /gaine technique|sof+ite|coffrage.{0,30}(gaine|vmc|r[ée]seau|conduit)/i.test(l.a) && !/d[ée]pose/i.test(l.a)) return 'sof';   // v6.60
   return null;
 }
 function commande(ug) { var L = lignesBdc(ug); if (!L.length) return null; var o = {}; L.forEach(function (l) { var k = classe(l); if (!k) return; var x = o[k] = o[k] || { q: 0, e: 0 }; x.q = r2(x.q + l.q); x.e += l.e; }); return o; }
@@ -3838,6 +3839,7 @@ function reel(ug) {
   if (o.men == null) { var a = menAuto(ug, false); if (a != null) o.men = a; } if (o['Porte BS'] == null) { var b = menAuto(ug, true); if (b != null) o['Porte BS'] = b; }
   var mur = 0, nm = 0; Object.keys(V).forEach(function (p) { if (/^murs? froids?/i.test(p) && V[p] && V[p].q != null) { mur += +V[p].q; nm++; } }); if (nm) o.mur = r2(mur);
   Object.keys(V).forEach(function (p) { if (/radiateur/i.test(p) && V[p] && V[p].q != null) o.rad = (o.rad || 0) + +V[p].q; });
+  Object.keys(V).forEach(function (p) { if (/sof+ite|gaine technique/i.test(p) && V[p] && V[p].q != null) o.sof = r2((o.sof || 0) + +V[p].q); });   // v6.60
   if (o.rEsc == null && V['Rampant escalier'] && V['Rampant escalier'].q != null && /m/.test(V['Rampant escalier'].u || 'm²')) { }
   return o;
 }
@@ -3910,7 +3912,7 @@ function page() {
     (D.sansDate.n ? '<tr><td>Sans date (ni VTE ni travaux connus)</td><td>' + D.sansDate.n + '</td><td>' + eur(D.sansDate.eG) + '</td><td>' + eur(D.sansDate.eR) + '</td><td><b>' + (D.sansDate.ec > 0 ? '+' : '') + eur(D.sansDate.ec) + '</b></td><td></td></tr>' : '') + '</table></div><div class="small mut">Mois = date de VTE, sinon date des travaux Gamma pour les anciens logements.</div></div>';
   h += '<div class="card"><h3>🧱 Par poste</h3><div style="overflow:auto"><table class="t"><tr><th>Poste</th><th>Logts</th><th>Réel</th><th>Commandé</th><th>Écart</th><th>Écart €</th></tr>' +
     POSTES.map(function (p) { var s = D.S[p[0]]; if (!s.n) return ''; return '<tr><td>' + p[1] + '</td><td>' + s.n + (s.nE ? '<div class="small mut">dont ≈ ' + s.nE + ' estimés</div>' : '') + '</td><td>' + f(s.r) + ' ' + p[2] + '</td><td>' + f(s.g) + ' ' + p[2] + '</td><td>' + (s.g ? (s.r - s.g > 0 ? '+' : '') + Math.round((s.r - s.g) / s.g * 100) + ' %' : '–') + '</td><td style="color:' + (s.ec > 0 ? '#c0581b' : '#2e7d32') + '"><b>' + (s.ec > 0 ? '+' : '') + eur(s.ec) + '</b></td></tr>'; }).join('') + '</table></div>' +
-    '<div class="small mut">≈ = réel estimé : médiane des logements relevés du même type de plan (sinon de la même rue). Postes suivis : soufflage BP / BS, rampants, plancher, fenêtres, porte BS (m²), murs froids (m²), radiateurs (u). Un poste sans ligne correspondante dans le bon de commande n\'est pas valorisé.</div></div>';
+    '<div class="small mut">≈ = réel estimé : médiane des logements relevés du même type de plan (sinon de la même rue). Postes suivis : soufflage BP / BS, rampants, plancher, fenêtres, porte BS (m²), murs froids (m²), radiateurs (u), soffite = gaine technique d\'angle (ml). Un poste sans ligne correspondante dans le bon de commande n\'est pas valorisé.</div></div>';
   var Ls = comp.slice().sort(function (a, b) { return TRI === 'd' ? String(b.d).localeCompare(String(a.d)) : Math.abs(b.ec) - Math.abs(a.ec); });
   h += '<div class="card"><div class="row" style="align-items:center"><h3 class="grow" style="margin:0">🏠 Par logement</h3><button class="btn sm sec" id="rbT">' + (TRI === 'd' ? 'Trier : plus gros écarts' : 'Trier : VTE récentes') + '</button><button class="btn sm" id="rbX">⬇️ Excel</button></div>' +
     '<div style="overflow:auto;margin-top:6px"><table class="t small"><tr><th>UG</th><th>Adresse</th><th>VTE</th><th>Postes (réel / commandé)</th><th>Écart €</th></tr>' +
@@ -4010,7 +4012,7 @@ function ecartsType(ug) {
   var out = {}; T.forEach(function (u) { var re = R.reel(u), c = R.commande(u); if (!c) return; Object.keys(re).forEach(function (k) { if (!c[k] || !c[k].q) return; var o = out[k] = out[k] || { n: 0, s: 0 }; o.n++; o.s += (re[k] - c[k].q) / c[k].q * 100; }); });
   Object.keys(out).forEach(function (k) { out[k].moy = out[k].s / out[k].n; }); return out;
 }
-var NOMQ = { sBP: 'Soufflage BP', sBS: 'Soufflage BS', rEsc: 'Rampant escalier', rCom: 'Rampant combles', plan: 'Réfection plancher', men: 'Fenêtres', 'Porte BS': 'Porte BS', mur: 'Murs froids', rad: 'Radiateurs' };
+var NOMQ = { sBP: 'Soufflage BP', sBS: 'Soufflage BS', rEsc: 'Rampant escalier', rCom: 'Rampant combles', plan: 'Réfection plancher', men: 'Fenêtres', 'Porte BS': 'Porte BS', mur: 'Murs froids', rad: 'Radiateurs', sof: 'Soffite / gaine technique' };
 function fiche(ug, rdv) {
   var l = lg(ug), g = G(ug), loc = g.loc || [], h = '', todo = [];
   var P = null; try { P = (typeof PLANS !== 'undefined' && PLANS[ug]) || null; } catch (e) { }
