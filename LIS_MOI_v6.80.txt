@@ -1,0 +1,34 @@
+Évolud v6.80 – fait par Saïd (10/12/2026) – base : v6.79 (version en ligne sur GitHub le 10/12/2026)
+
+OBJET : appli lente sur PC (et téléphone) d'une page à l'autre.
+
+CAUSE TROUVÉE (mesurée sur les 1 518 logements, 1 472 tâches, 291 VTE) :
+pour chaque logement, l'appli relisait TOUTES les tâches et TOUTES les VTE (tachesOf, vteOf, worksOf, TT/tOf).
+1 518 logements × toute la base = des millions de lectures à chaque affichage. En plus, l'appli calculait en continu au repos.
+
+CORRECTIF :
+ 1. app.js : index par logement (tâches et VTE) construit une seule fois par affichage, effacé dès la fin du calcul
+    et à chaque enregistrement / synchro → résultats strictement identiques.
+ 2. outils.js : liste des tâches (TT, tOf) calculée une fois par affichage ; worksOf utilise l'index.
+ 3. charge.js : calculs de dates (add, diff) mémorisés.
+ 4. sw.js : cache evolud-v680 (déclenche la mise à jour automatique sur tous les appareils).
+
+MESURES (Chrome ordinateur, avant → après) :
+ Accueil      : 6 200 – 8 600 ms → 65 ms
+ Finances     : 4 200 ms → 50 ms
+ État complet : 3 155 ms → 45 ms
+ Alertes      : 1 124 ms → 14 ms
+ Bons de cde  :   382 ms → 19 ms
+ Au repos (rien touché, 6 s) : 3 900 ms de calcul → 0 ms
+
+TESTÉ : 28 écrans (accueil, logements, tâches, BdC, finances, amiante, état, alertes, charge, marge, pénalités,
+prévisions, quantités, planif, prêts, VTS, direction, historique, 6 fiches logement…) comparés texte par texte
+avant / après : contenu identique (seule différence : l'ordre d'apparition d'une carte dans « Plus », dû au chargement).
+Aucune erreur JavaScript.
+
+PAS TESTÉ : avec les vraies données du serveur (photos, messages, planning Excel partagé) — le test a été fait avec
+les données de l'appli (SEED) sans connexion au serveur Google. Pas testé sur iPhone.
+
+FICHIERS À METTRE SUR GITHUB (remplacer) : app.js.enc, outils.js.enc, charge.js.enc, sw.js
+EN CAS DE PROBLÈME : remettre ces 4 fichiers de la v6.79.
+À FAIRE AUSSI : supprimer cle.html du dépôt GitHub (la clé a servi pour ce correctif).
