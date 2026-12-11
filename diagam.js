@@ -4692,12 +4692,23 @@ function enrichir(B, X) {
   window.xldFromBook = function (B) { return enrichir(B, o.apply(this, arguments)); }; window.xldFromBook.__g = 1;
 })();
 /* ---------- 2. données vivantes ---------- */
+/* v6.85 (fait par Saïd) : une VTE est FAITE dès que le bon de commande est dans Gamma (rapporté par le bouton « 🔄 Gamma → Évolud »),
+   même si le planning Excel ne l'a pas encore. Date de la VTE : étape « Visite d'entrée » terminée dans Gamma, sinon étape 6
+   (validation de commande), sinon dernier RDV VTE passé, sinon aujourd'hui. Logement annulé dans Gamma = jamais compté. */
+function vteGamma(g, td) {
+  try { if (!g || !g.bdc) return ''; if (g.ph && g.ph.length && g.ph.every(function (p) { return /annul/i.test(p && p[0] || ''); })) return '';
+    var et = (g.dos && g.dos.et) || [], pick = function (f) { return et.filter(function (x) { return x && x[3] && f(x); }).map(function (x) { return String(x[3]).slice(0, 10); }).sort()[0] || ''; };
+    var d = pick(function (x) { return /visite\s+d.?entr/i.test(String(x[1]) + ' ' + String(x[2])); }) || pick(function (x) { return x[0] === 6; });
+    if (!d) d = (g.vte || []).map(function (v) { return v && v.d; }).filter(function (x) { return x && x <= td; }).sort().pop() || '';
+    if (!d && g.vteRdv && String(g.vteRdv).slice(0, 10) <= td) d = String(g.vteRdv).slice(0, 10);
+    return d && d <= td ? d : td; } catch (e) { return ''; } }
 function annule(ug) { var X = XL(); return (X.A || []).indexOf(ug) >= 0 || /^annul/i.test(((X.D || {})[ug] || [])[0] || ''); }
 function donnees() {
   try { if (window.mergeExtra) mergeExtra(); } catch (e) { }
   var X = XL(), td = auj(), U = {}, MT = (window.EVOLUD_MT && EVOLUD_MT.ug) || {};
   (SEED.logements || []).forEach(function (s) { U[String(s.ug)] = 1; });
   ['V', 'D', 'N'].forEach(function (k) { Object.keys(X[k] || {}).forEach(function (u) { U[u] = 1; }); });
+  try { var GG = window.GAMMA || {}; Object.keys(GG).forEach(function (u) { if (vteGamma(GG[u], td)) U[u] = 1; }); } catch (e) { }   /* v6.85 : logements avec bon de commande Gamma */
   var L = [];
   Object.keys(U).forEach(function (ug) {
     if (annule(ug)) return;
@@ -4707,13 +4718,14 @@ function donnees() {
     var vte = refV ? ((X.V || {})[ug] || '') : ((X.V || {})[ug] || (v && !v.deleted && v.date ? String(v.date).slice(0, 10) : '') || ((X.N || {})[ug] || [])[0] || s.vte || '');
     var vts = ((X.D || {})[ug] || [])[1] || (g.vts || []).filter(function (d) { return d && d <= td; }).sort()[0] || s.vts || '';
     if (vte > td) vte = ''; if (vts > td) vts = '';
+    var vtG = vte ? '' : vteGamma(g, td); if (vtG) vte = vtG;   /* v6.85 : bon de commande OK dans Gamma = VTE faite */
     var pr = {}; ((X.Y || {})[ug] || []).forEach(function (p) { pr[p] = 1; }); Object.keys(s.pr || {}).forEach(function (p) { if (s.pr[p] && !/annul/.test(s.pr[p])) pr[p] = 1; });
     if (v && v.prest && !(refV && (X.V || {})[ug])) Object.keys(v.prest).forEach(function (p) { if (/a_faire|dp|fait|oui/.test(v.prest[p])) pr[p] = 1; });
     if (refV && (X.V || {})[ug]) { pr = {}; ((X.Y || {})[ug] || []).forEach(function (p) { pr[p] = 1; }); }
     var m = num((l.bdc || {}).tot); if (!(m > 0)) m = (X.M || {})[ug] || num((MT[ug] || {}).m); if (!(m > 0)) m = null;
     var deb = String(g.deb || '').slice(0, 10), fin = String(g.fin || '').slice(0, 10), lots = (X.L || {})[ug] || {};
     var dl = Object.keys(lots).map(function (k) { return lots[k]; }).sort(); if (!deb && dl.length) deb = dl[0];
-    L.push({ ug: ug, vte: vte, vts: vts, pr: Object.keys(pr), mext: !!pr.MEXT, m: m, deb: deb && deb <= td ? deb : '', fin: fin, trv: /^travaux/i.test(((X.D || {})[ug] || [])[0] || '') });
+    L.push({ ug: ug, vte: vte, vteSrc: vtG ? 'gamma' : (vte ? 'planning/appli' : ''), vts: vts, pr: Object.keys(pr), mext: !!pr.MEXT, m: m, deb: deb && deb <= td ? deb : '', fin: fin, trv: /^travaux/i.test(((X.D || {})[ug] || [])[0] || '') });
   });
   /* chiffrage des logements sans commande : moindres carrés positifs (descente par coordonnées) sur les logements commandés */
   var A = L.filter(function (o) { return o.m && o.pr.length; }), P = PREST, coef = P.map(function () { return 0; });
