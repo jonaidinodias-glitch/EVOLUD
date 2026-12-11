@@ -1,5 +1,5 @@
 /* Évolud – cache hors ligne · conçu et développé par Saïd OUFQIR */
-const C = 'evolud-v686', IMG = 'evolud-img';
+const C = 'evolud-v687', IMG = 'evolud-img';
 const FILES = ['./', 'index.html', 'boot.js', 'idx.js', 'data.js.enc', 'lib.js.enc', 'plan.js.enc', 'app.js.enc', 'diags.js.enc', 'charge.js.enc', 'mt.js.enc', 'fin.js.enc', 'opr.js.enc', 'cr.js.enc', 'ajout.js.enc', 'v52.js.enc', 'v53.js.enc', 'v54.js.enc', 'v55.js.enc', 'ops.js.enc', 'pen.js.enc', 'etat.js.enc', 'gam.js.enc', 'pano.js.enc', 'vr.js.enc', 'proteg.js.enc', 'm6.js.enc', 'outils.js.enc', 'v6.js.enc', 'gall.js.enc', 'guide.js', 'scen.js', 'logi.js', 'diagam.js', 'dtu.js', 'logistique.html', 'indices.html', 'erbm.html', 'plans.json.enc', 'plans2.json.enc', 'manifest.json', 'icon-192.png', 'icon-512.png'];  // v5.8.0 : fichiers chiffrés
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => Promise.allSettled(FILES.map(f => c.add(f)))).then(() => self.skipWaiting())); });  // v5.31.3 : un fichier manquant ne bloque plus l'installation
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C && k !== IMG).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -61,3 +61,4 @@ function addTuto(r) {
   });
 }
 // v6.86 : 📘 Réponse DTU (dtu.js) – question chantier → réponse instantanée hors ligne avec référence DTU / norme / article + vérificateurs chiffrés + cache evolud-v686 – fait par Saïd
+// v6.87 : ⚖️ Scénarios – carte CCAG art. 15 selon le type de marché (5 % forfait · 20 % prix unitaires · minimum en accord-cadre à bons de commande · hors CCAG), plus de conclusion automatique ; courrier de réserve adapté (scen.js) + cache evolud-v687 – fait par Saïd

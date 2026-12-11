@@ -6,12 +6,13 @@
    - Pré-remplissage des quantités d'après les logements similaires (rue, cité, ville, année, type, surface)
    Données Gamma : lues dans l'appli (mise à jour quotidienne « Gamma → Évolud »), ou importées depuis le fichier evolud_gamma_AAAA-MM-JJ.json
    - v1.3 : suivi des MEXT (menuiseries ext.) envoyées au fabricant : envois par lot, date, et ce qu'il reste à envoyer
+   - v1.6 : carte CCAG art. 15 selon le type de marché choisi (forfaitaire 5 % · prix unitaires 20 % · accord-cadre à bons de commande = minimum du marché · hors CCAG) – fait par Saïd
    API : window.EvoludScen.open(), .open('132140'), .mext()
 */
 (function () {
   'use strict';
   if (window.EvoludScen) return;
-  var VERSION = 'scen-1.5';
+  var VERSION = 'scen-1.6';   // v1.6 (Évolud v6.87) : règle CCAG selon le type de marché, plus de conclusion automatique « indemnisation à demander » – fait par Saïd
   var KEY = 'evolud_comparatif_scenarios_v1', KEYS = 'evolud_forfaits_scenarios_v1', KEYG = 'evolud_scen_gamma_import_v1';
 
   /* ---------- outils ---------- */
@@ -223,7 +224,12 @@
       kp('kN', 'Logements comparés', 'kNs') + kp('kC', 'Commandé (forfaits)', '', 'Scénarios des commandes') + kp('kV', 'Retenu après VTE', '', 'Bons de commande Gamma') + kp('kE', 'Écart net', 'kEs') +
       kp('kG', 'Gains', 'kGs', '', 'pos') + kp('kP', 'Pertes', 'kPs', '', 'neg') + kp('kF', 'Frais engagés', '', 'VTE, cotes, commandes…') + kp('kR', 'Réclamable au client', '', 'Frais sur pertes non imputables') +
       '</div>' +
-      '<div class="ecs-c ecs-al" id="ecs-ccag"><h2>📜 Seuil de baisse (CCAG Travaux 2021, art. 15)</h2><p id="ecs-ccagT">—</p><p class="ecs-hp">Seulement si le CCAP renvoie au CCAG 2021 : 5 % en prix forfaitaire, 20 % en prix unitaires ; en accord-cadre à bons de commande, c\'est le minimum du marché qui compte. À faire valider par le service juridique / marchés.</p></div>' +
+      '<div class="ecs-c ecs-al" id="ecs-ccag"><h2>📜 Baisse de périmètre (CCAG Travaux 2021, art. 15)</h2>' +
+      '<label class="ecs-hp" style="display:block;margin-top:6px">Type de marché (voir l\'acte d\'engagement / le CCAP)</label>' +
+      '<select id="ecs-mk" style="width:100%;margin:3px 0 6px"><option value="">— À renseigner —</option><option value="f">Prix forfaitaires (CCAG 2021 : seuil 5 %)</option><option value="u">Prix unitaires (CCAG 2021 : seuil 20 %)</option><option value="bc">Accord-cadre à bons de commande (minimum du marché)</option><option value="hors">Le CCAP ne renvoie pas au CCAG 2021 / marché privé</option></select>' +
+      '<div id="ecs-mkm" style="display:none"><label class="ecs-hp">Minimum de l\'accord-cadre (€ HT)</label><input id="ecs-mmin" inputmode="decimal" placeholder="ex : 3 000 000" style="width:100%;margin:3px 0 6px"></div>' +
+      '<p id="ecs-ccagT">—</p><p class="ecs-hp" id="ecs-ccagW"></p>' +
+      '<p class="ecs-hp">Le CCAG ne s\'applique que si le CCAP y renvoie. L\'indemnisation porte sur le préjudice réellement subi et justifié, pas sur l\'écart en euros. Conclusion à faire valider par le service marchés / juridique avant tout courrier.</p></div>' +
       '<div class="ecs-c"><h2>🔻 Pertes par motif</h2><div id="ecs-mot"></div></div>' +
       '<div class="ecs-c"><h2>📏 Quantités réelles / vendues (tous logements relevés)</h2><div id="ecs-qt"></div></div>' +
       '<div class="ecs-c"><h2>🛠️ Actions</h2><div class="ecs-tl">' +
@@ -450,21 +456,49 @@
     var T = { ecart: function (a, b) { return ecart(a) - ecart(b); }, gain: function (a, b) { return ecart(b) - ecart(a); }, date: function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); }, ug: function (a, b) { return String(a.ug).localeCompare(String(b.ug), 'fr', { numeric: true }); } };
     return l.sort(T[tri]);
   }
+  /* v1.6 : règle CCAG selon le type de marché – plus de conclusion automatique */
+  var KEYMK = 'evolud_scen_marche_v1';
+  function ccag(C, V, E, Ep, nAp, nP) {
+    var mk = load(KEYMK, { t: '', min: '' }), sel = $('ecs-mk'), mi = $('ecs-mmin'), box = $('ecs-ccag'), T = $('ecs-ccagT'), W = $('ecs-ccagW');
+    if (!sel || !box) return;
+    if (!sel._b) { sel._b = 1; sel.value = mk.t || ''; mi.value = mk.min || '';
+      sel.onchange = function () { var o = load(KEYMK, {}); o.t = sel.value; store(KEYMK, o); render(); };
+      mi.oninput = function () { var o = load(KEYMK, {}); o.min = mi.value; store(KEYMK, o); clearTimeout(mi._t); mi._t = setTimeout(render, 400); }; }
+    $('ecs-mkm').style.display = mk.t === 'bc' ? '' : 'none';
+    var b = Math.max(-Ep, 0), cls = '', t;
+    var base = 'Écart entre forfaits des scénarios commandés et bons de commande retenus : <b>' + pct(-Ep) + '</b> (' + (E > 0 ? '+' : '') + eur(E) + ').';
+    if (!C) t = 'Pas encore de logement comparé.';
+    else if (!mk.t) t = base + ' <b>Aucune conclusion tant que le type de marché n\'est pas renseigné</b> : la règle n\'est pas la même selon le marché.';
+    else if (mk.t === 'hors') t = base + ' Le CCAG 2021 ne s\'applique pas : seules les clauses du marché peuvent fonder une demande.';
+    else if (mk.t === 'f' || mk.t === 'u') {
+      var lim = mk.t === 'f' ? 5 : 20, nom = mk.t === 'f' ? 'prix forfaitaires' : 'prix unitaires';
+      if (b > lim) { cls = 'ko'; t = base + ' <b>Au-delà du seuil de ' + lim + ' % (' + nom + ')</b> : droit à être indemnisé du préjudice éventuellement subi pour la baisse au-delà de ' + lim + ' % – seulement si le « commandé » ci-dessus est bien le montant contractuel du marché.'; }
+      else { cls = 'ok'; t = base + ' Sous le seuil de ' + lim + ' % (' + nom + ').'; }
+    } else if (mk.t === 'bc') {
+      var mn = parseFloat(String(mk.min || '').replace(/\s/g, '').replace(',', '.'));
+      t = base + ' En accord-cadre à bons de commande, <b>les seuils de 5 % / 20 % ne s\'appliquent pas</b> : une indemnité n\'est due que si, <b>à la fin de l\'accord-cadre</b>, le total des commandes reste sous le minimum fixé.';
+      if (mn > 0) { var pc = V / mn * 100; cls = V >= mn ? 'ok' : ''; t += ' Bons retenus sur les logements comparés : ' + eur(V) + ', soit ' + pct(pc) + ' du minimum (' + eur(mn) + ')' + (V >= mn ? ' : minimum déjà atteint.' : ' : à suivre jusqu\'à la fin du marché (les autres commandes comptent aussi).'); }
+      else t += ' Saisis le minimum du marché pour suivre l\'écart.';
+    }
+    box.className = 'ecs-c ecs-al ' + cls; T.innerHTML = t;
+    var w = ['Le « commandé » additionne les forfaits de scénario lus dans Gamma : vérifier qu\'il correspond au montant contractuel et que forfaits et bons sont comparés tous deux en HT.'];
+    if (nAp) w.unshift('⚠️ ' + nAp + ' perte(s) sur ' + nP + ' sans motif : pour chacune, établir par écrit que la baisse n\'est pas imputable à BBNE (motif + preuve).');
+    W.innerHTML = w.join('<br>');
+  }
   function render() {
     var all = lignes(), villes = {}; all.forEach(function (r) { if (r.ville) villes[r.ville] = 1; });
     var fv = $('ecs-fv'), cur = fv.value; fv.innerHTML = '<option value="">Toutes les villes</option>' + Object.keys(villes).sort().map(function (v) { return '<option' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('');
     $('ecs-src').textContent = G ? 'Gamma : ' + Object.keys(G).length + ' logements (' + Gsrc + ')' : 'Données Gamma non trouvées · 📥 pour importer';
-    var l = filtrees(), C = 0, V = 0, Gn = 0, P = 0, nG = 0, nP = 0, F = 0, R = 0, mot = {};
+    var l = filtrees(), C = 0, V = 0, Gn = 0, P = 0, nG = 0, nP = 0, F = 0, R = 0, mot = {}, nAp = 0;
     l.forEach(function (r) { C += v0(r.mC); V += v0(r.mV); F += v0(r.frais); var e = ecart(r), k = res(r);
-      if (k === 'gain') { Gn += e; nG++; } else if (k === 'perte') { P += e; nP++; var m = r.motif || 'À préciser'; mot[m] = (mot[m] || 0) + e; if (nonImp(r)) R += v0(r.frais); } });
+      if (k === 'gain') { Gn += e; nG++; } else if (k === 'perte') { P += e; nP++; var m = r.motif || 'À préciser'; if (m === 'À préciser') nAp++; mot[m] = (mot[m] || 0) + e; if (nonImp(r)) R += v0(r.frais); } });
     var E = V - C, Ep = C ? E / C * 100 : 0;
     $('ecs-kN').textContent = l.length; $('ecs-kNs').textContent = nP + ' en perte · ' + nG + ' en gain';
     $('ecs-kC').textContent = eur(C); $('ecs-kV').textContent = eur(V);
     $('ecs-kE').textContent = (E > 0 ? '+' : '') + eur(E); $('ecs-kE').className = 'v ' + (E < 0 ? 'neg' : E > 0 ? 'pos' : ''); $('ecs-kEs').textContent = (E > 0 ? '+' : '') + pct(Ep) + ' du commandé';
     $('ecs-kG').textContent = '+' + eur(Gn); $('ecs-kGs').textContent = nG + ' logement(s)'; $('ecs-kP').textContent = eur(P); $('ecs-kPs').textContent = nP + ' logement(s)';
     $('ecs-kF').textContent = eur(F); $('ecs-kR').textContent = eur(R);
-    var b = -Ep; $('ecs-ccag').className = 'ecs-c ecs-al ' + (b >= 20 ? 'ko' : b >= 5 ? '' : 'ok');
-    $('ecs-ccagT').innerHTML = C ? 'Baisse globale : <b>' + pct(Math.max(b, 0)) + '</b> (' + eur(Math.min(E, 0)) + '). ' + (b >= 20 ? '<b>Seuil de 20 % dépassé</b> : indemnisation du préjudice à demander.' : b >= 5 ? '<b>Seuil de 5 % (prix forfaitaire) dépassé</b>, sous le seuil de 20 % (prix unitaires).' : 'Sous les seuils de 5 % et 20 %.') : 'Pas encore de logement comparé.';
+    ccag(C, V, E, Ep, nAp, nP);
     var mt = Object.keys(mot).map(function (k) { return [k, mot[k]]; }).sort(function (a, b) { return a[1] - b[1]; }), mx = Math.max.apply(null, [1].concat(mt.map(function (m) { return -m[1]; })));
     $('ecs-mot').innerHTML = mt.length ? mt.map(function (m) { return '<div class="ecs-bar"><span class="n">' + esc(m[0]) + '</span><span class="t"><i style="width:' + (-m[1] / mx * 100).toFixed(1) + '%"></i></span><span class="m neg">' + eur(m[1]) + '</span></div>'; }).join('') + '<p class="ecs-hp">« À préciser » : choisis le motif dans chaque logement (filtre « Motif à préciser »).</p>' : '<div class="ecs-hp">Aucune perte.</div>';
     // quantités réelles vs vendues (logements où le réel est relevé)
@@ -565,7 +599,7 @@
     l.forEach(function (r) { t += '- ' + r.ug + ' ' + (r.ad || '') + (r.ville ? ', ' + r.ville : '') + ' : scénario ' + (r.scC || '?') + ' commandé (' + eur(v0(r.mC)) + ') ➜ ' + (r.scV ? 'scénario ' + r.scV : 'bon de commande') + ' retenu (' + eur(v0(r.mV)) + '), soit ' + eur(ecart(r)) + '. Motif : ' + (r.motif || 'à préciser') + (r.postes ? ' (postes retirés : ' + r.postes + ')' : '') + '.\n'; });
     t += '\nAu total, le montant passe de ' + eur(C) + ' à ' + eur(V) + ', soit ' + eur(V - C) + (C ? ' (' + pct((V - C) / C * 100) + ')' : '') + '.\n';
     if (F) t += 'Les frais déjà engagés pour ces logements (VTE, prises de cotes, approvisionnements, organisation des équipes) s\'élèvent à ' + eur(F) + '.\n';
-    t += '\nNos moyens (équipes, approvisionnements, plan de charge) ont été dimensionnés sur la base des scénarios commandés. Nous émettons donc toutes réserves sur les conséquences financières de cette réduction et nous réservons le droit de présenter une demande d\'indemnisation des frais engagés et du préjudice subi, conformément aux stipulations du marché et, le cas échéant, à l\'article 15 du CCAG Travaux 2021.\n\nNous vous remercions de nous confirmer par écrit, pour chaque logement, le scénario définitivement retenu et le motif du changement.\n\nFait le ' + new Date().toLocaleDateString('fr-FR') + '.\n\nSaïd OUFQIR\nBouygues Bâtiment Nord-Est';
+    t += '\nNos moyens (équipes, approvisionnements, plan de charge) ont été dimensionnés sur la base des scénarios commandés. Nous émettons donc toutes réserves sur les conséquences financières de cette réduction et nous réservons le droit de présenter une demande d\'indemnisation des frais engagés et du préjudice subi, conformément aux stipulations du marché' + (function () { var t = load(KEYMK, {}).t; return t === 'f' || t === 'u' || t === 'bc' ? ' et à l\'article 15 du CCAG Travaux 2021 auquel il renvoie' : ''; })() + '.\n\nNous vous remercions de nous confirmer par écrit, pour chaque logement, le scénario définitivement retenu et le motif du changement.\n\nFait le ' + new Date().toLocaleDateString('fr-FR') + '.\n\nSaïd OUFQIR\nBouygues Bâtiment Nord-Est';
     $('ecs-rt').value = l.length ? t : 'Aucun logement en perte non imputable à BBNE dans la sélection actuelle.'; openM('res');
   }
   function copierRes() { var t = $('ecs-rt'); t.select(); var ok = function () { toast('Copié'); }; try { navigator.clipboard.writeText(t.value).then(ok, function () { document.execCommand('copy'); ok(); }); } catch (e) { document.execCommand('copy'); ok(); } }

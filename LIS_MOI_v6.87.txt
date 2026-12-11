@@ -1,0 +1,25 @@
+Évolud v6.87 – fait par Saïd (11/12/2026) – base : v6.86 (GitHub du 11/12/2026 16:26)
+
+OBJET : écran ⚖️ Scénarios & MEXT – la carte « Seuil de baisse (CCAG art. 15) » ne conclut plus toute seule
+« indemnisation à demander ». Elle applique la règle du TYPE DE MARCHÉ choisi :
+ - — À renseigner — (défaut) : écart affiché, AUCUNE conclusion
+ - Prix forfaitaires : seuil 5 % · Prix unitaires : seuil 20 % (CCAG Travaux 2021 art. 15.1), indemnisation du préjudice
+   au-delà du seuil, seulement si le « commandé » est bien le montant contractuel
+ - Accord-cadre à bons de commande : pas de seuil 5/20 % ; suivi des bons retenus face au MINIMUM du marché (à saisir),
+   indemnité seulement si le minimum n'est pas atteint en fin d'accord-cadre
+ - Hors CCAG / marché privé : seules les clauses du marché comptent
+Avertissements ajoutés : nombre de pertes sans motif ; vérifier que « commandé » = montant contractuel et que tout est en HT.
+Courrier de réserve : ne cite l'article 15 du CCAG que si le marché y renvoie.
+Choix du type de marché et minimum mémorisés sur l'appareil (clé evolud_scen_marche_v1).
+Chiffres de l'écran inchangés (mêmes calculs qu'avant).
+
+FICHIERS À METTRE SUR GITHUB : scen.js (modifié, non chiffré) · sw.js (cache evolud-v687)
+Rien d'autre modifié. dtu.js et index.html restent ceux de la v6.86.
+
+TESTÉ (Chrome automatisé, écran iPhone, données d'essai reproduisant tes chiffres 4 649 679 € / 3 108 643 €) :
+5 types de marché, minimum, mémorisation après rechargement, courrier de réserve (2 cas), 0 erreur.
+PAS TESTÉ : sur iPhone réel avec tes vraies données Gamma, passage par le service worker en ligne.
+EN CAS DE PROBLÈME : remettre scen.js et sw.js de la v6.86.
+
+À VÉRIFIER PAR SAÏD : type de marché et minimum (acte d'engagement / CCAP) ; sur 1 logement, forfait Gamma et total du bon
+en HT tous les deux ; motif de chaque perte.
