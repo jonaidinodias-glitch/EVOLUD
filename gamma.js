@@ -1,3 +1,4 @@
+/* v6.88 (fait par Saïd) : envoi vers Évolud – délai maxi 90 s par paquet (plus de blocage « 32 / 78 »), nouvel essai affiché, écran maintenu allumé */
 /* v6.76 (fait par Saïd) : enregistrement sûr dans la mémoire du navigateur – si elle est pleine, on vide d'abord ce qui se reconstruit (traces, ancien cache des bons) au lieu de tout perdre */
 /* v6.82 (fait par Saïd) : les GROSSES mémoires (bons de commande, dossiers / locataires, réserves, photo des nouveautés) sont rangées dans IndexedDB
    (place quasi illimitée) au lieu de localStorage (~5 Mo sur iPhone, partagés avec Gamma) → fini « mémoire du navigateur pleine ».
@@ -47,10 +48,22 @@ function close() { box.remove(); }
 
 /* ---------- serveur Évolud ---------- */
 function api(body, essai) {   // v6.81 (fait par Saïd) : 6 essais espacés (3 s → 30 s) si le réseau coupe ou si le serveur Google est occupé (« Load failed »)
+  /* v6.88 (fait par Saïd) : délai maxi de 90 s par envoi. Avant, une requête que Safari laissait « pendue » (ni réponse ni erreur)
+     bloquait le bouton à l'infini (ex. 32 / 78 le 11/12). Elle est maintenant coupée puis refaite, et l'écran affiche chaque nouvel essai.
+     Renvoyer un paquet déjà reçu ne crée pas de doublon (mêmes identifiants, même date). */
   essai = essai || 1;
   var b = Object.assign({ token: C.t, device: C.d, user: C.n }, body);
-  return fetch(C.u, { method: 'POST', body: JSON.stringify(b) }).then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.error || 'erreur serveur'); return j; })
-    .catch(function (e) { if (essai >= 6 || /jeton|token|autoris/i.test(String(e && e.message))) throw e; return new Promise(function (ok) { setTimeout(ok, [3, 6, 10, 20, 30][essai - 1] * 1000); }).then(function () { return api(body, essai + 1); }); });
+  var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, to = ctl ? setTimeout(function () { try { ctl.abort(); } catch (x) { } }, 90000) : null;
+  return fetch(C.u, ctl ? { method: 'POST', body: JSON.stringify(b), signal: ctl.signal } : { method: 'POST', body: JSON.stringify(b) })
+    .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.error || 'erreur serveur'); return j; })
+    .then(function (j) { clearTimeout(to); return j; }, function (e) { clearTimeout(to); if (e && e.name === 'AbortError') e = new Error('le serveur Évolud ne répond pas (plus de 90 s)'); throw e; })
+    .catch(function (e) { if (essai >= 6 || /jeton|token|autoris/i.test(String(e && e.message))) throw e;
+      var w = [3, 6, 10, 20, 30][essai - 1]; try { if (api.onRetry) api.onRetry(essai + 1, w, e); } catch (x) { }
+      return new Promise(function (ok) { setTimeout(ok, w * 1000); }).then(function () { return api(body, essai + 1); }); });
+}
+function evoVeille(on) {   // v6.88 : l'écran ne se met pas en veille pendant l'envoi (Safari iOS 16.4+ ; sans effet ailleurs)
+  try { if (on) { if (navigator.wakeLock && !window.__evoWL) navigator.wakeLock.request('screen').then(function (l) { window.__evoWL = l; l.addEventListener && l.addEventListener('release', function () { window.__evoWL = null; }); }).catch(function () { }); }
+    else if (window.__evoWL) { window.__evoWL.release(); window.__evoWL = null; } } catch (e) { }
 }
 function errTxt(e) { var t = String((e && e.message) || e || ''); return /load failed|failed to fetch|networkerror|network request failed/i.test(t) ? 'connexion au serveur Évolud coupée (réseau faible ou serveur Google occupé)' : t; }
 
@@ -442,7 +455,7 @@ function run(complet) {
       stats.vteE4 = VL.filter(function (x) { return !x[3] && /étape/.test(x[2]); }).length; stats.vteRdvSeul = VL.filter(function (x) { return !x[3] && !/bon de commande/.test(x[2]); }).length;
       stats.vteConc = Object.keys(CF).sort(function (a, b) { return CF[b] - CF[a]; }).slice(0, 5).map(function (k) { return k.replace(/[<>]/g, '') + ' ×' + CF[k]; }).join(' / ');
       window.__evoVTE = VL; } catch (e) { }
-    msg('4/4 – Envoi vers Évolud…', 82);
+    msg('4/4 – Envoi vers Évolud…', 82); evoVeille(true);
     /* v6.48 (fait par Saïd OUFQIR) : envoi rapide. Les logements sont rangés dans des « tiroirs » fixes (selon leur n° UG) ;
        seuls les tiroirs qui ont changé depuis le dernier envoi de cet appareil sont renvoyés, 3 envois en parallèle.
        Le format lu par l'appli ne change pas (gammaD1…n mis bout à bout = le même JSON). */
@@ -474,6 +487,7 @@ function run(complet) {
     var envoyer = function (liste) {
       var ko = [];
       return liste.reduce(function (p, i) { return p.then(function () {
+        api.onRetry = function (n, w, e) { msg('4/4 – Envoi vers Évolud : ' + fait + ' / ' + total + '<br><small>Paquet ' + (i + 1) + ' : ' + errTxt(e) + '. Nouvel essai ' + n + '/6 dans ' + w + ' s… Laisse Safari ouvert, écran allumé.</small>', 84 + 14 * fait / Math.max(1, total)); };
         return api({ action: 'sync', since: now, records: send[i] }).then(function () { fait++; msg('4/4 – Envoi vers Évolud : ' + fait + ' / ' + total, 84 + 14 * fait / Math.max(1, total)); }, function (e) { errE = e; ko.push(i); });
       }); }, Promise.resolve()).then(function () { return ko; });
     };
@@ -491,9 +505,11 @@ function run(complet) {
     };
     return finir(send.map(function (x, i) { return i; }));
   }).then(fini = function (st) {
+    evoVeille(false); api.onRetry = null;
     msg('✅ <b>Mise à jour terminée</b> (' + TODAY.split('-').reverse().join('/') + ' à ' + HEURE + ')<br>' + st.log + ' logements · ' + st.bdc + ' bons de commande' + (st.bdc ? ' (' + (st.bdcX || 0) + ' avec codes / cotraitant / TVA / lot · ' + (st.bdcDate || 0) + ' avec date de validation)' : '') + '' + (st.bdc && !st.bdcX ? (function () { var d = ''; try { d = (localStorage.getItem('evolud_dbg_bdc2') || localStorage.getItem('evolud_dbg_bdc') || '') + (BST.noLink ? ' · ' + BST.noLink + ' sans lien vers le bon de commande' : ''); } catch (e) { } return '<br><span style="font-size:11px;color:#a33">Codes / cotraitant / TVA / lot non trouvés sur les bons de commande : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + ' · ' + st.trav + ' dates de travaux · ' + st.vte + ' RDV VTE' + (st.vteF != null ? '<br><b>📋 VTE faites : ' + st.vteF + ' logements</b> <span style="font-size:12px;color:#56627a">(= bon de commande OK dans Gamma' + (st.vteRdvSeul ? ' · ' + st.vteRdvSeul + ' RDV VTE passé(s) sans bon de commande, non comptés' : '') + (st.vteAnn ? ' · ' + st.vteAnn + ' logement(s) annulé(s) après VTE, non comptés' : '') + ')</span><div style="font-size:10px;color:#888">Conception Gamma : ' + (st.vteConc || '') + '</div>' : '') + (st.vts ? ' · ' + st.vts + ' VTS' : '') + (st.loc ? ' · ' + st.loc + ' locataires' : '') + (st.res ? ' · ' + st.res + ' réserves (' + st.resO + ' non validées)' : '') + '<div style="font-size:11px;color:#888;margin-top:4px">v6.86 · ' + (st.dosLus ? st.dosLus + ' dossiers lus · ' : '') + (window.__evoSaveKO ? '<b style="color:#a33">mémoire du navigateur pleine</b> · ' : '') + (st.rec || 0) + ' logements réceptionnés dans Gamma' + (!st.rec && st.ph3 ? ' – étapes réception lues : ' + Object.keys(st.ph3).slice(0, 6).join(' / ').replace(/[<>]/g, '') : '') + '</div>' + (st.sansFiche ? '<div style="font-size:11px;color:#888">' + st.sansFiche + ' logements sans rubrique locataire dans Gamma (logement pas encore lancé) : normal, rien à faire</div>' : '') + (st.loc && st.nom + (st.sansFiche || 0) < st.loc ? (function () { var d = ''; try { d = (window.__evoDbgNom || []).join(' // '); } catch (e) { } return '<br><span style="font-size:11px;color:#a33">' + (st.loc - (st.nom || 0) - (st.sansFiche || 0)) + ' noms de locataires non trouvés (sur ' + st.loc + ')' + (st.sansNomEt ? ' – étape Gamma de ces logements : ' + st.sansNomEt : '') + (st.nomRelire ? ' · ' + st.nomRelire + ' à relire avec le bouton 🔎 Complète' : '') + ' : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + '<br><span style="font-size:13px;color:#56627a">L\'appli se met à jour chez tout le monde à la prochaine synchro (⟳). Inutile de refaire aujourd\'hui.</span>' + nouvHtml(), 100);
     btn('Fermer', close, true); if (window.__evoVTE && window.__evoVTE.length) btn('⬇️ Liste des VTE', function () { var rows = [['Code UG', 'Date VTE', 'Source', 'Annulé', 'Conception Gamma', 'Adresse']].concat(window.__evoVTE); var csv = '\ufeff' + rows.map(function (r) { return r.map(function (x) { return '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"'; }).join(';'); }).join('\r\n'); var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'VTE_Gamma_' + TODAY + '.csv'; document.body.appendChild(a); a.click(); a.remove(); }); if (!COMPLET && (st.nomRelire || 0) > 0) btn('🔎 Relire les noms manquants', function () { run(true); });
   }).catch(echec = function (e) {
+    evoVeille(false); api.onRetry = null;
     if (e.message === 'LOGIN') { msg('⚠️ Tu n\'es pas connecté à Gamma. Connecte-toi puis touche à nouveau le bouton.', 100); btn('Fermer', close, true); return; }
     $btn.innerHTML = '';
     msg('⚠️ Problème : ' + errTxt(e) + (e.data ? '<br>Les données Gamma ont bien été lues mais pas toutes envoyées' + (e.reste ? ' (' + e.reste.length + ' paquet(s) restant(s))' : '') + '. Touche <b>🔁 Réessayer l\'envoi</b> (sans relire Gamma). Si ça bloque encore : télécharge le fichier et importe-le dans l\'appli (Plus → 🔄 Bouton Gamma → Importer un fichier).' : ''), 100);
