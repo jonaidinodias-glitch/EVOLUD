@@ -1,5 +1,18 @@
 /* v6.76 (fait par Saïd) : enregistrement sûr dans la mémoire du navigateur – si elle est pleine, on vide d'abord ce qui se reconstruit (traces, ancien cache des bons) au lieu de tout perdre */
-function SAVE(k, v) { var jet = ['evolud_dbg_bdc', 'evolud_dbg_ded', 'evolud_dbg_bdc2', 'evolud_bdc_cache_v2', 'evolud_bdc_cache_v1', 'evolud_loc_cache_v3', 'evolud_loc_cache_v2', 'evolud_gamma_snap_v1'];
+/* v6.82 (fait par Saïd) : les GROSSES mémoires (bons de commande, dossiers / locataires, réserves, photo des nouveautés) sont rangées dans IndexedDB
+   (place quasi illimitée) au lieu de localStorage (~5 Mo sur iPhone, partagés avec Gamma) → fini « mémoire du navigateur pleine ».
+   Si IndexedDB ne marche pas, on revient à l'ancien enregistrement (localStorage). */
+var BIG = ['evolud_bdc_cache_v3', 'evolud_loc_cache_v4', 'evolud_res_cache_v1', 'evolud_gamma_snap_v1'], MEM = {}, IDB = null;
+var PRET = new Promise(function (ok) { var fin = false, done = function (db) { if (fin) return; fin = true; IDB = db || null; ok(); };
+  try { var r = indexedDB.open('evolud_gamma', 1); r.onupgradeneeded = function () { r.result.createObjectStore('kv'); }; r.onsuccess = function () { done(r.result); }; r.onerror = r.onblocked = function () { done(null); }; setTimeout(function () { done(null); }, 5000); } catch (e) { done(null); }
+}).then(function () { if (!IDB) return;
+  return Promise.all(BIG.map(function (k) { return new Promise(function (ok) { try { var q = IDB.transaction('kv').objectStore('kv').get(k); q.onsuccess = function () { if (typeof q.result === 'string') { MEM[k] = q.result; try { localStorage.removeItem(k); } catch (e) { } } ok(); }; q.onerror = function () { ok(); }; } catch (e) { ok(); } }); }));
+}).then(function () { try { ['evolud_bdc_cache_v2', 'evolud_bdc_cache_v1', 'evolud_loc_cache_v3', 'evolud_loc_cache_v2', 'evolud_dbg_bdc', 'evolud_dbg_ded', 'evolud_dbg_bdc2', 'evolud_dbg_nom'].forEach(function (x) { localStorage.removeItem(x); }); } catch (e) { } }, function () { });
+function GET(k) { if (MEM[k] != null) return MEM[k]; try { return localStorage.getItem(k); } catch (e) { return null; } }
+function SAVE(k, v) { if (IDB && BIG.indexOf(k) >= 0) { MEM[k] = v;
+    try { var tx = IDB.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = function () { try { localStorage.removeItem(k); } catch (e) { } }; tx.onerror = tx.onabort = function () { IDB = null; SAVE0(k, v); }; return true; } catch (e) { IDB = null; } }
+  return SAVE0(k, v); }
+function SAVE0(k, v) { var jet = ['evolud_dbg_bdc', 'evolud_dbg_ded', 'evolud_dbg_bdc2', 'evolud_bdc_cache_v2', 'evolud_bdc_cache_v1', 'evolud_loc_cache_v3', 'evolud_loc_cache_v2', 'evolud_gamma_snap_v1'];
   for (var i = 0; i <= jet.length; i++) { try { localStorage.setItem(k, v); return true; } catch (e) { if (i < jet.length && jet[i] !== k) { try { localStorage.removeItem(jet[i]); } catch (x) { } } } }
   try { Object.keys(localStorage).forEach(function (x) { if (/^evolud_(dbg_|gamma_snap)|_v[0-2]$/.test(x) && x !== k) localStorage.removeItem(x); }); localStorage.setItem(k, v); return true; } catch (e) { window.__evoSaveKO = (window.__evoSaveKO || 0) + 1; return false; } }
 /* Évolud – mise à jour quotidienne Gamma → Évolud Chantier (lancé par le favori « 🔄 Gamma → Évolud »)
@@ -117,12 +130,15 @@ function readDossier(id) {   // v5.28.3 : champs lus par leur nom (nom_locataire
   return fetch(BASE + '?module=dossier&id_ug=' + id, { credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw new Error('Gamma ' + r.status); return r.text(); }).then(function (raw) {
     var doc = parser.parseFromString(raw, 'text/html');
     var val = function (nm) { var E = doc.querySelectorAll('[name="' + nm + '"],#' + nm); for (var k = 0; k < E.length; k++) { var v = String(E[k].getAttribute('value') || E[k].value || '').trim(); if (v) return v; } return ''; };
-    var n = val('nom_locataire'), t = val('telephone_locataire').replace(/[^\d+]/g, ''), m = val('mail_locataire'), pn = val('prenom_locataire');
+    var n = val('nom_locataire') || val('nom_occupant'), t = (val('telephone_locataire') || val('telephone_occupant')).replace(/[^\d+]/g, ''), m = val('mail_locataire'), pn = val('prenom_locataire') || val('prenom_occupant');   /* v6.82 : aussi « occupant » */
     if (pn && n && n.toLowerCase().indexOf(pn.toLowerCase()) < 0) n = n + ' ' + pn; else if (pn && !n) n = pn;   /* v6.39 : prénom */
-    if (!n) n = fieldAfter(doc, /^\s*Nom\s+(du\s+)?locataire\s*\*?\s*:?\s*$/i);
+    if (!n) n = fieldAfter(doc, /^\s*Nom\s+(du\s+)?(locataire|occupant)\s*\*?\s*:?\s*$/i);
     if (!t) t = fieldAfter(doc, /^\s*T[ée]l[ée]phone\s+(du\s+)?locataire\s*\*?\s*:?\s*$/i).replace(/[^\d+]/g, '');
     if (/^[\d\s.+]{8,}$/.test(n)) { if (!t) t = n.replace(/[^\d+]/g, ''); n = ''; }
     if (t === '0' || /^0+$/.test(t)) t = '';
+    if (!n) try { var Z = window.__evoDbgNom = window.__evoDbgNom || [];   /* v6.82 : trace (3 dossiers) pour comprendre pourquoi le nom manque – gardée en mémoire vive, pas dans le navigateur */
+      if (Z.length < 3) { var F = [].slice.call(doc.querySelectorAll('input[name],select[name],textarea[name]')).filter(function (e) { return /locat|occup|nom|prenom/i.test(e.name); }).slice(0, 8).map(function (e) { return e.name + (String(e.getAttribute('value') || e.value || '').trim() ? '=rempli' : '=vide'); });
+        var ea = (etapesOf(doc).filter(function (x) { return x[2] === 'étape actuelle'; })[0] || []); Z.push('id ' + id + ' · étape ' + (ea[0] || '?') + ' ' + String(ea[1] || '').slice(0, 30) + ' · champs : ' + (F.join(', ') || 'aucun') + ' · mot « locataire » : ' + (/locataire/i.test(raw) ? 'oui' : 'non')); } } catch (e) { }
     // dossier : montants, scénario cible, dates de travaux, documents (diags amiante / plomb avec présence Oui/Non)
     var docs = [], re = /<td>\s*([^<]{2,60}?)\s*<\/td>\s*<td>\s*<a href="\.?\/?(fichiers\/[^"]+)"[^>]*>[^<]*<\/a>\s*<\/td>\s*<td>\s*(?:<span[^>]*>\s*(Oui|Non)\s*<\/span>)?\s*<\/td>/gi, mm;
     while ((mm = re.exec(raw)) && docs.length < 40) docs.push([mm[1].trim(), mm[2], mm[3] || '']);
@@ -278,7 +294,7 @@ function pool(items, n, fn, onStep) {
 /* ---------- v6.39 : 🆕 nouveautés depuis le dernier passage (comparaison avec la photo gardée sur cet appareil) – fait par Saïd OUFQIR ---------- */
 var NOUV = [];
 function diffGamma(L) {
-  var KS = 'evolud_gamma_snap_v1', S = null; try { S = JSON.parse(localStorage.getItem(KS) || 'null'); } catch (e) { S = null; }
+  var KS = 'evolud_gamma_snap_v1', S = null; try { S = JSON.parse(GET(KS) || 'null'); } catch (e) { S = null; }
   var fr = function (d) { d = String(d || ''); return d ? d.slice(0, 10).split('-').reverse().join('/') + (d.length > 10 && d.slice(11, 16) !== '00:00' ? ' ' + d.slice(11, 16) : '') : ''; };
   var ETP = ['Préparation', 'Conception (VTE)', 'Réalisation (travaux)', 'Réception (VTS)'], N = {}, out = [];
   Object.keys(L).forEach(function (ug) { var o = L[ug];
@@ -309,7 +325,7 @@ function run() {
   $btn.innerHTML = '';
   var L, EV, stats = { log: 0, bdc: 0, trav: 0, vte: 0, vts: 0 };
   msg('1/4 – Lecture de la liste des logements dans Gamma…', 5);
-  readCommandes().then(function (x) {
+  PRET.then(readCommandes).then(function (x) {   /* v6.82 : on attend la mémoire IndexedDB */
     L = x; stats.log = Object.keys(L).length;
     msg('2/4 – Lecture du planning (travaux, VTE, VTS)… <b>' + stats.log + '</b> logements trouvés', 15);
     return readPlanning();
@@ -334,7 +350,7 @@ function run() {
     });
     // mémoire des bons de commande déjà lus (sur cet appareil) : on ne relit que les nouveaux logements,
     // ceux dont l'étape Gamma a changé, et une petite partie des plus anciens (contrôle tournant)
-    var KC = 'evolud_bdc_cache_v3', cache = {}; try { cache = JSON.parse(localStorage.getItem(KC) || '{}') || {}; } catch (e) { cache = {}; }
+    var KC = 'evolud_bdc_cache_v3', cache = {}; try { cache = JSON.parse(GET(KC) || '{}') || {}; } catch (e) { cache = {}; }
     var sig = function (o) { return (o.ph || []).map(function (p) { return p[0] + ':' + p[1]; }).join('|') + '#' + o.sc + '#' + o.forf; };
     var now0 = Date.now(), old = [], todo = ids.filter(function (ug) { var c = cache[ug]; if (!c || c.sig !== sig(L[ug])) return true; if (c.bdc && (c.bdc.sec || []).length && !(c.bdc.sec || []).some(function (x) { return x && x[3] && x[3].length; })) return true; /* v5.14 : relire une fois pour avoir le détail des lignes par rubrique */ if (now0 - (c.at || 0) > 14 * 864e5) old.push(ug); return false; });
     old.sort(function (a, b) { return (cache[a].at || 0) - (cache[b].at || 0); }); /* v6.66 : plus de relecture « de contrôle » des bons déjà lus – un bon n'est relu que si son étape Gamma a changé */
@@ -354,24 +370,30 @@ function run() {
   }).then(function (B) {
     Object.keys(B).forEach(function (ug) { if (B[ug]) L[ug].bdc = B[ug]; });
     // v5.24 : coordonnées des locataires (page Dossier) – lues une fois puis gardées en mémoire, contrôle tous les 30 jours
-    var KL = 'evolud_loc_cache_v4', lc = {}; try { lc = JSON.parse(localStorage.getItem(KL) || '{}') || {}; } catch (e) { lc = {}; }
+    var KL = 'evolud_loc_cache_v4', lc = {}; try { lc = JSON.parse(GET(KL) || '{}') || {}; } catch (e) { lc = {}; }
     var cand = Object.keys(L).filter(function (ug) { var o = L[ug]; return o.id && (o.bdc || o.deb || o.vteRdv || !(o.ph || []).every(function (p) { return /Annul/i.test(p[0]); })); });   /* v6.39 : tous les logements non annulés (fiches VTE) */
     /* v6.66 : un dossier déjà lu n'est JAMAIS relu, sauf : jamais lu, lecture ratée (après 12 h), ou bon de commande sans date de validation (étape 6) encore */
     var has6 = function (c) { return c && c.v && c.v[3] && (c.v[3].et || []).some(function (x) { return x[0] === 6 && x[3]; }); };
-    var todoL = cand.filter(function (ug) { var c = lc[ug]; if (!c) return true; if (!c.v) return (Date.now() - (c.at || 0)) > 12 * 36e5; if (has6(c)) return false; return !!L[ug].bdc && (Date.now() - (c.at || 0)) > 20 * 36e5; });
+    var sansNom = function (c) { return c && c.v && !c.v[0] && (Date.now() - (c.at || 0)) > 3 * 864e5; };   /* v6.82 : nom pas encore saisi dans Gamma lors de la 1re lecture → relu tous les 3 jours (avant : plus jamais relu) */
+    var todoL = cand.filter(function (ug) { var c = lc[ug]; if (!c) return true; if (!c.v) return (Date.now() - (c.at || 0)) > 12 * 36e5; if (sansNom(c)) return true; if (has6(c)) return false; return !!L[ug].bdc && (Date.now() - (c.at || 0)) > 20 * 36e5; });
     /* v6.65 : d'abord les logements avec bon de commande sans étapes datées (date de validation), 200 dossiers par passage pour ne pas être bloqué par Gamma */
-    var pri = function (ug) { return L[ug].bdc && !has6(lc[ug]) ? 0 : 1; };
+    var pri = function (ug) { return L[ug].bdc && !has6(lc[ug]) ? 0 : sansNom(lc[ug]) ? 2 : 1; };   /* v6.82 : jamais lus avant les noms à relire */
     todoL.sort(function (a, b) { return pri(a) - pri(b); }); var t0 = todoL.filter(function (u) { return pri(u) === 0; }); todoL = t0.concat(todoL.slice(t0.length).slice(0, 200)); stats.dosLus = todoL.length;   /* v6.76 : TOUS les bons sans date de validation sont lus à chaque passage (plus de limite à 200) */   /* v6.38 : nom manquant relu au plus 1 fois par semaine */
     /* v6.19 : étapes datées – complétées petit à petit (120 dossiers par jour au maximum), rien d'autre n'est relu */
     /* v6.66 : supprimé – plus de relecture des dossiers déjà lus */   // v5.28.3 : relecture des noms manquants et des dossiers sans documents   // v5.24.3 : on relit les dossiers où le nom manque
     cand.forEach(function (ug) { if (lc[ug] && lc[ug].v) { L[ug].loc = lc[ug].v.slice(0, 3); if (lc[ug].v[3]) L[ug].dos = lc[ug].v[3]; } });
     stats.loc = cand.filter(function (u) { return L[u].loc; }).length; stats.nom = cand.filter(function (u) { return L[u].loc && L[u].loc[0]; }).length;
+    var bilanNoms = function () { try { var E = {}, nb = 0;   /* v6.82 : à quelle étape Gamma sont les logements sans nom (souvent : nom pas encore saisi dans Gamma) */
+      Object.keys(L).forEach(function (u) { var o = L[u]; if (!o.loc || o.loc[0]) return; nb++; var ea = ((o.dos && o.dos.et) || []).filter(function (x) { return x[2] === 'étape actuelle'; })[0], k = ea ? 'étape ' + ea[0] + ' ' + String(ea[1] || '').slice(0, 25) : 'étape ?'; E[k] = (E[k] || 0) + 1; });
+      stats.sansNomEt = Object.keys(E).sort(function (a, b) { return E[b] - E[a]; }).slice(0, 4).map(function (k) { return k.replace(/[<>]/g, '') + ' ×' + E[k]; }).join(' / ');
+      stats.nomRelire = nb; } catch (e) { } };
+    bilanNoms();
     if (!todoL.length) return B;
     return pool(todoL, 3, function (ug) { return readDossier(L[ug].id); }, function (d, n) { msg('3/4 – Locataires (page Dossier) : <b>' + d + ' / ' + n + '</b>', 76 + 6 * d / n); })
-      .then(function (R) { Object.keys(R).forEach(function (ug) { lc[ug] = { v: R[ug] || null, at: Date.now() }; if (R[ug]) { L[ug].loc = R[ug].slice(0, 3); if (R[ug][3]) L[ug].dos = R[ug][3]; } }); SAVE(KL, JSON.stringify(lc)); stats.loc = Object.keys(L).filter(function (u) { return L[u].loc; }).length; stats.nom = Object.keys(L).filter(function (u) { return L[u].loc && L[u].loc[0]; }).length; return B; });
+      .then(function (R) { Object.keys(R).forEach(function (ug) { var old = lc[ug] && lc[ug].v; lc[ug] = { v: R[ug] || old || null, at: Date.now() };   /* v6.82 : une lecture ratée n'efface plus ce qu'on avait déjà */ if (R[ug]) { L[ug].loc = R[ug].slice(0, 3); if (R[ug][3]) L[ug].dos = R[ug][3]; } }); SAVE(KL, JSON.stringify(lc)); stats.loc = Object.keys(L).filter(function (u) { return L[u].loc; }).length; stats.nom = Object.keys(L).filter(function (u) { return L[u].loc && L[u].loc[0]; }).length; bilanNoms(); return B; });
   }).then(function (B) {
     // v5.28 : réserves MOE des logements passés en VTS (relues si VTS récente, réserve encore ouverte ou contrôle tournant)
-    var KR = 'evolud_res_cache_v1', rc = {}; try { rc = JSON.parse(localStorage.getItem(KR) || '{}') || {}; } catch (e) { rc = {}; }
+    var KR = 'evolud_res_cache_v1', rc = {}; try { rc = JSON.parse(GET(KR) || '{}') || {}; } catch (e) { rc = {}; }
     var vtsD = function (o) { return (o.vts || []).filter(function (d) { return d && d <= TODAY; }).sort().pop() || ''; };
     // v5.28.1 : aussi les logements dont l'étape « Réception » est faite dans Gamma (VTS du jour pas toujours dans le planning)
     var recOk = function (o) { var p = (o.ph || [])[3]; if (!p) return false; var t = (String(p[0] || '') + ' ' + String(p[1] || '')).trim();
@@ -393,10 +415,10 @@ function run() {
       if (v >= lim && (Date.now() - (c.at || 0)) > 3 * 864e5) return true; oldR.push(ug); return false; });
     oldR.sort(function (a, b) { return (rc[a].at || 0) - (rc[b].at || 0); }); /* v6.66 : plus de relecture « de contrôle » des réserves déjà lues (seules les réserves encore ouvertes sont suivies) */
     candR.forEach(function (ug) { if (rc[ug] && rc[ug].r && todoR.indexOf(ug) < 0) { L[ug].res = rc[ug].r || []; L[ug].resVts = rc[ug].vts; } });
-    if (!todoR.length) { try { localStorage.setItem(KR, JSON.stringify(rc)); } catch (e) { } return B; }
+    if (!todoR.length) { SAVE(KR, JSON.stringify(rc)); return B; }
     return pool(todoR, 3, function (ug) { return readReserves(L[ug].id); }, function (d, n) { msg('3/4 – Réserves MOE (logements en VTS) : <b>' + d + ' / ' + n + '</b>', 76 + 6 * d / n); })
       .then(function (R) { Object.keys(R).forEach(function (ug) { if (!R[ug]) return; var v = vtsD(L[ug]) || (rc[ug] && rc[ug].vts) || TODAY; rc[ug] = Object.assign(rc[ug] || {}, { r: R[ug], vts: v, at: Date.now() }); L[ug].res = R[ug]; L[ug].resVts = v; });
-        try { localStorage.setItem(KR, JSON.stringify(rc)); } catch (e) { } return B; });
+        SAVE(KR, JSON.stringify(rc)); return B; });
     });
   }).then(function (B) {
     stats.res = 0; stats.resO = 0; Object.keys(L).forEach(function (ug) { (L[ug].res || []).forEach(function (r) { stats.res++; if (!r[2]) stats.resO++; }); });
@@ -451,7 +473,7 @@ function run() {
     };
     return finir(send.map(function (x, i) { return i; }));
   }).then(fini = function (st) {
-    msg('✅ <b>Mise à jour terminée</b> (' + TODAY.split('-').reverse().join('/') + ' à ' + HEURE + ')<br>' + st.log + ' logements · ' + st.bdc + ' bons de commande' + (st.bdc ? ' (' + (st.bdcX || 0) + ' avec codes / cotraitant / TVA / lot · ' + (st.bdcDate || 0) + ' avec date de validation)' : '') + '' + (st.bdc && !st.bdcX ? (function () { var d = ''; try { d = (localStorage.getItem('evolud_dbg_bdc2') || localStorage.getItem('evolud_dbg_bdc') || '') + (BST.noLink ? ' · ' + BST.noLink + ' sans lien vers le bon de commande' : ''); } catch (e) { } return '<br><span style="font-size:11px;color:#a33">Codes / cotraitant / TVA / lot non trouvés sur les bons de commande : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + ' · ' + st.trav + ' dates de travaux · ' + st.vte + ' RDV VTE' + (st.vts ? ' · ' + st.vts + ' VTS' : '') + (st.loc ? ' · ' + st.loc + ' locataires' : '') + (st.res ? ' · ' + st.res + ' réserves (' + st.resO + ' non validées)' : '') + '<div style="font-size:11px;color:#888;margin-top:4px">v6.81 · ' + (st.dosLus ? st.dosLus + ' dossiers lus · ' : '') + (window.__evoSaveKO ? '<b style="color:#a33">mémoire du navigateur pleine</b> · ' : '') + (st.rec || 0) + ' logements réceptionnés dans Gamma' + (!st.rec && st.ph3 ? ' – étapes réception lues : ' + Object.keys(st.ph3).slice(0, 6).join(' / ').replace(/[<>]/g, '') : '') + '</div>' + (st.loc && st.nom < st.loc ? (function () { var d = ''; try { d = localStorage.getItem('evolud_dbg_nom') || ''; } catch (e) { } return '<br><span style="font-size:11px;color:#a33">' + (st.loc - (st.nom || 0)) + ' noms de locataires non trouvés (sur ' + st.loc + ') : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + '<br><span style="font-size:13px;color:#56627a">L\'appli se met à jour chez tout le monde à la prochaine synchro (⟳). Inutile de refaire aujourd\'hui.</span>' + nouvHtml(), 100);
+    msg('✅ <b>Mise à jour terminée</b> (' + TODAY.split('-').reverse().join('/') + ' à ' + HEURE + ')<br>' + st.log + ' logements · ' + st.bdc + ' bons de commande' + (st.bdc ? ' (' + (st.bdcX || 0) + ' avec codes / cotraitant / TVA / lot · ' + (st.bdcDate || 0) + ' avec date de validation)' : '') + '' + (st.bdc && !st.bdcX ? (function () { var d = ''; try { d = (localStorage.getItem('evolud_dbg_bdc2') || localStorage.getItem('evolud_dbg_bdc') || '') + (BST.noLink ? ' · ' + BST.noLink + ' sans lien vers le bon de commande' : ''); } catch (e) { } return '<br><span style="font-size:11px;color:#a33">Codes / cotraitant / TVA / lot non trouvés sur les bons de commande : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + ' · ' + st.trav + ' dates de travaux · ' + st.vte + ' RDV VTE' + (st.vts ? ' · ' + st.vts + ' VTS' : '') + (st.loc ? ' · ' + st.loc + ' locataires' : '') + (st.res ? ' · ' + st.res + ' réserves (' + st.resO + ' non validées)' : '') + '<div style="font-size:11px;color:#888;margin-top:4px">v6.82 · ' + (st.dosLus ? st.dosLus + ' dossiers lus · ' : '') + (window.__evoSaveKO ? '<b style="color:#a33">mémoire du navigateur pleine</b> · ' : '') + (st.rec || 0) + ' logements réceptionnés dans Gamma' + (!st.rec && st.ph3 ? ' – étapes réception lues : ' + Object.keys(st.ph3).slice(0, 6).join(' / ').replace(/[<>]/g, '') : '') + '</div>' + (st.loc && st.nom < st.loc ? (function () { var d = ''; try { d = (window.__evoDbgNom || []).join(' // '); } catch (e) { } return '<br><span style="font-size:11px;color:#a33">' + (st.loc - (st.nom || 0)) + ' noms de locataires non trouvés (sur ' + st.loc + ')' + (st.sansNomEt ? ' – étape Gamma de ces logements : ' + st.sansNomEt : '') + (st.nomRelire ? ' · ' + st.nomRelire + ' seront relus aux prochains passages' : '') + ' : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + '<br><span style="font-size:13px;color:#56627a">L\'appli se met à jour chez tout le monde à la prochaine synchro (⟳). Inutile de refaire aujourd\'hui.</span>' + nouvHtml(), 100);
     btn('Fermer', close, true);
   }).catch(echec = function (e) {
     if (e.message === 'LOGIN') { msg('⚠️ Tu n\'es pas connecté à Gamma. Connecte-toi puis touche à nouveau le bouton.', 100); btn('Fermer', close, true); return; }
