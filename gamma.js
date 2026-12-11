@@ -33,12 +33,13 @@ function btn(label, fn, main) { var b = document.createElement('button'); b.text
 function close() { box.remove(); }
 
 /* ---------- serveur Évolud ---------- */
-function api(body, essai) {   // v5.24.2 : jusqu'à 4 essais si le réseau coupe (« Load failed »)
+function api(body, essai) {   // v6.81 (fait par Saïd) : 6 essais espacés (3 s → 30 s) si le réseau coupe ou si le serveur Google est occupé (« Load failed »)
   essai = essai || 1;
   var b = Object.assign({ token: C.t, device: C.d, user: C.n }, body);
   return fetch(C.u, { method: 'POST', body: JSON.stringify(b) }).then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.error || 'erreur serveur'); return j; })
-    .catch(function (e) { if (essai >= 4 || /jeton|token|autoris/i.test(String(e && e.message))) throw e; return new Promise(function (ok) { setTimeout(ok, 2000 * essai); }).then(function () { return api(body, essai + 1); }); });
+    .catch(function (e) { if (essai >= 6 || /jeton|token|autoris/i.test(String(e && e.message))) throw e; return new Promise(function (ok) { setTimeout(ok, [3, 6, 10, 20, 30][essai - 1] * 1000); }).then(function () { return api(body, essai + 1); }); });
 }
+function errTxt(e) { var t = String((e && e.message) || e || ''); return /load failed|failed to fetch|networkerror|network request failed/i.test(t) ? 'connexion au serveur Évolud coupée (réseau faible ou serveur Google occupé)' : t; }
 
 /* ---------- lecture Gamma ---------- */
 var parser = new DOMParser();
@@ -303,6 +304,7 @@ function nouvHtml() {
 }
 
 /* ---------- déroulé ---------- */
+var fini, echec;   /* v6.81 : fin de la mise à jour (réussite / problème), réutilisées par « Réessayer l'envoi » */
 function run() {
   $btn.innerHTML = '';
   var L, EV, stats = { log: 0, bdc: 0, trav: 0, vte: 0, vts: 0 };
@@ -421,20 +423,41 @@ function run() {
     var recs = []; slots.forEach(function (p, k) { if (garde[k]) return; recs.push({ c: 'params', id: 'gammaD' + (k + 1), updatedAt: now, data: { id: 'gammaD' + (k + 1), v: p, updatedAt: now, by: by, run: now } }); });
     var nAv = Math.max(ST.n || 0, tout ? slots.length + 15 : 0); for (var k2 = slots.length + 1; k2 <= nAv; k2++) recs.push({ c: 'params', id: 'gammaD' + k2, updatedAt: now, data: { id: 'gammaD' + k2, v: '', deleted: true, updatedAt: now, by: by } });
     var meta = { run: now, date: TODAY, heure: HEURE, par: by, n: slots.length, stats: stats, ts: now, envoyes: recs.length, nouv: NOUV === null ? null : (NOUV || []).slice(0, 200).map(function (x) { return x.replace(/<[^>]+>/g, ''); }) };
-    var send = [], cur = [], taille = 0; recs.forEach(function (r) { var t = (r.data.v || '').length + 200; if (cur.length && (taille + t > 90000 || cur.length >= 40)) { send.push(cur); cur = []; taille = 0; } cur.push(r); taille += t; }); if (cur.length) send.push(cur);   /* paquets de ~90 Ko maximum */
+    var send = [], cur = [], taille = 0; recs.forEach(function (r) { var t = (r.data.v || '').length + 200; if (cur.length && (taille + t > 60000 || cur.length >= 25)) { send.push(cur); cur = []; taille = 0; } cur.push(r); taille += t; }); if (cur.length) send.push(cur);   /* v6.81 : paquets de ~60 Ko maximum */
     var fait = 0, total = send.length;
     msg('4/4 – Envoi vers Évolud : ' + (total ? total + ' paquet(s) à envoyer (' + recs.length + ' morceau(x) modifié(s) sur ' + slots.length + ')' : 'rien n\'a changé, envoi express'), 84);
+    /* v6.81 (fait par Saïd) : les paquets partent UN PAR UN (avant : 3 en même temps). Le serveur Google les traite un par un :
+       en parallèle, le 3e attendait trop longtemps et Safari (iPhone) coupait la connexion → « Load failed ».
+       Un paquet qui ne passe pas n'arrête plus tout : on continue, puis on refait les paquets ratés après 15 s.
+       S'il en reste, le bouton « Réessayer l'envoi » renvoie SEULEMENT ceux-là, sans relire Gamma. */
     var errE = null;
-    var seq = pool(send.map(function (x, i) { return i; }), 3, function (i) { return api({ action: 'sync', since: now, records: send[i] }).catch(function (e) { errE = e; throw e; }).then(function (r) { fait++; msg('4/4 – Envoi vers Évolud : ' + fait + ' / ' + total + ' <span style="opacity:.7">(seulement ce qui a changé)</span>', 84 + 14 * fait / Math.max(1, total)); return r; }); }, function () { });
-    seq = seq.then(function () { if (errE) throw errE; try { localStorage.setItem(KS, JSON.stringify({ N: NB, n: slots.length, H: H, plein: tout ? Date.now() : (ST.plein || Date.now()) })); } catch (e) { } });
-    return seq.then(function () { return api({ action: 'sync', since: now, records: [{ c: 'params', id: 'gammaMaj', updatedAt: Date.now(), data: { id: 'gammaMaj', v: meta, updatedAt: Date.now(), by: by } }] }); }).then(function () { return stats; })
-      .catch(function (e) { e.data = s; e.meta = meta; throw e; });
-  }).then(function (st) {
-    msg('✅ <b>Mise à jour terminée</b> (' + TODAY.split('-').reverse().join('/') + ' à ' + HEURE + ')<br>' + st.log + ' logements · ' + st.bdc + ' bons de commande' + (st.bdc ? ' (' + (st.bdcX || 0) + ' avec codes / cotraitant / TVA / lot · ' + (st.bdcDate || 0) + ' avec date de validation)' : '') + '' + (st.bdc && !st.bdcX ? (function () { var d = ''; try { d = (localStorage.getItem('evolud_dbg_bdc2') || localStorage.getItem('evolud_dbg_bdc') || '') + (BST.noLink ? ' · ' + BST.noLink + ' sans lien vers le bon de commande' : ''); } catch (e) { } return '<br><span style="font-size:11px;color:#a33">Codes / cotraitant / TVA / lot non trouvés sur les bons de commande : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + ' · ' + st.trav + ' dates de travaux · ' + st.vte + ' RDV VTE' + (st.vts ? ' · ' + st.vts + ' VTS' : '') + (st.loc ? ' · ' + st.loc + ' locataires' : '') + (st.res ? ' · ' + st.res + ' réserves (' + st.resO + ' non validées)' : '') + '<div style="font-size:11px;color:#888;margin-top:4px">v6.76 · ' + (st.dosLus ? st.dosLus + ' dossiers lus · ' : '') + (window.__evoSaveKO ? '<b style="color:#a33">mémoire du navigateur pleine</b> · ' : '') + (st.rec || 0) + ' logements réceptionnés dans Gamma' + (!st.rec && st.ph3 ? ' – étapes réception lues : ' + Object.keys(st.ph3).slice(0, 6).join(' / ').replace(/[<>]/g, '') : '') + '</div>' + (st.loc && st.nom < st.loc ? (function () { var d = ''; try { d = localStorage.getItem('evolud_dbg_nom') || ''; } catch (e) { } return '<br><span style="font-size:11px;color:#a33">' + (st.loc - (st.nom || 0)) + ' noms de locataires non trouvés (sur ' + st.loc + ') : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + '<br><span style="font-size:13px;color:#56627a">L\'appli se met à jour chez tout le monde à la prochaine synchro (⟳). Inutile de refaire aujourd\'hui.</span>' + nouvHtml(), 100);
+    var envoyer = function (liste) {
+      var ko = [];
+      return liste.reduce(function (p, i) { return p.then(function () {
+        return api({ action: 'sync', since: now, records: send[i] }).then(function () { fait++; msg('4/4 – Envoi vers Évolud : ' + fait + ' / ' + total, 84 + 14 * fait / Math.max(1, total)); }, function (e) { errE = e; ko.push(i); });
+      }); }, Promise.resolve()).then(function () { return ko; });
+    };
+    var finir = function (liste) {
+      return envoyer(liste).then(function (ko) {
+        if (!ko.length || /jeton|token|autoris/i.test(String(errE && errE.message))) return ko;
+        msg('4/4 – ' + ko.length + ' paquet(s) pas encore passé(s) (' + errTxt(errE) + '). Nouvel essai dans 15 s…', 84 + 14 * fait / Math.max(1, total));
+        return new Promise(function (ok) { setTimeout(ok, 15000); }).then(function () { return envoyer(ko); });
+      }).then(function (ko) {
+        if (ko.length) { var e = errE || new Error('envoi incomplet'); e.reste = ko; throw e; }
+        try { localStorage.setItem(KS, JSON.stringify({ N: NB, n: slots.length, H: H, plein: tout ? Date.now() : (ST.plein || Date.now()) })); } catch (e) { }
+        return api({ action: 'sync', since: now, records: [{ c: 'params', id: 'gammaMaj', updatedAt: Date.now(), data: { id: 'gammaMaj', v: meta, updatedAt: Date.now(), by: by } }] });
+      }).then(function () { return stats; })
+        .catch(function (e) { e.data = s; e.meta = meta; e.reprise = function () { errE = null; return finir(e.reste || []); }; throw e; });
+    };
+    return finir(send.map(function (x, i) { return i; }));
+  }).then(fini = function (st) {
+    msg('✅ <b>Mise à jour terminée</b> (' + TODAY.split('-').reverse().join('/') + ' à ' + HEURE + ')<br>' + st.log + ' logements · ' + st.bdc + ' bons de commande' + (st.bdc ? ' (' + (st.bdcX || 0) + ' avec codes / cotraitant / TVA / lot · ' + (st.bdcDate || 0) + ' avec date de validation)' : '') + '' + (st.bdc && !st.bdcX ? (function () { var d = ''; try { d = (localStorage.getItem('evolud_dbg_bdc2') || localStorage.getItem('evolud_dbg_bdc') || '') + (BST.noLink ? ' · ' + BST.noLink + ' sans lien vers le bon de commande' : ''); } catch (e) { } return '<br><span style="font-size:11px;color:#a33">Codes / cotraitant / TVA / lot non trouvés sur les bons de commande : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + ' · ' + st.trav + ' dates de travaux · ' + st.vte + ' RDV VTE' + (st.vts ? ' · ' + st.vts + ' VTS' : '') + (st.loc ? ' · ' + st.loc + ' locataires' : '') + (st.res ? ' · ' + st.res + ' réserves (' + st.resO + ' non validées)' : '') + '<div style="font-size:11px;color:#888;margin-top:4px">v6.81 · ' + (st.dosLus ? st.dosLus + ' dossiers lus · ' : '') + (window.__evoSaveKO ? '<b style="color:#a33">mémoire du navigateur pleine</b> · ' : '') + (st.rec || 0) + ' logements réceptionnés dans Gamma' + (!st.rec && st.ph3 ? ' – étapes réception lues : ' + Object.keys(st.ph3).slice(0, 6).join(' / ').replace(/[<>]/g, '') : '') + '</div>' + (st.loc && st.nom < st.loc ? (function () { var d = ''; try { d = localStorage.getItem('evolud_dbg_nom') || ''; } catch (e) { } return '<br><span style="font-size:11px;color:#a33">' + (st.loc - (st.nom || 0)) + ' noms de locataires non trouvés (sur ' + st.loc + ') : fais une capture de ce cadre pour Claude</span><br><code style="font-size:9px;word-break:break-all">' + d.replace(/</g, '‹').slice(0, 400) + '</code>'; })() : '') + '<br><span style="font-size:13px;color:#56627a">L\'appli se met à jour chez tout le monde à la prochaine synchro (⟳). Inutile de refaire aujourd\'hui.</span>' + nouvHtml(), 100);
     btn('Fermer', close, true);
-  }).catch(function (e) {
+  }).catch(echec = function (e) {
     if (e.message === 'LOGIN') { msg('⚠️ Tu n\'es pas connecté à Gamma. Connecte-toi puis touche à nouveau le bouton.', 100); btn('Fermer', close, true); return; }
-    msg('⚠️ Problème : ' + (e.message || e) + (e.data ? '<br>Les données Gamma ont bien été lues mais pas envoyées. Télécharge le fichier et importe-le dans l\'appli (Plus → 🔄 Bouton Gamma → Importer un fichier).' : ''), 100);
+    $btn.innerHTML = '';
+    msg('⚠️ Problème : ' + errTxt(e) + (e.data ? '<br>Les données Gamma ont bien été lues mais pas toutes envoyées' + (e.reste ? ' (' + e.reste.length + ' paquet(s) restant(s))' : '') + '. Touche <b>🔁 Réessayer l\'envoi</b> (sans relire Gamma). Si ça bloque encore : télécharge le fichier et importe-le dans l\'appli (Plus → 🔄 Bouton Gamma → Importer un fichier).' : ''), 100);
+    if (e.reprise) btn('🔁 Réessayer l\'envoi', function () { var f = e.reprise; $btn.innerHTML = ''; msg('4/4 – Nouvel envoi vers Évolud…', 84); f().then(fini).catch(echec); }, true);
     if (e.data) btn('⬇️ Télécharger le fichier', function () { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ meta: e.meta, data: JSON.parse(e.data) })], { type: 'application/json' })); a.download = 'evolud_gamma_' + TODAY + '.json'; document.body.appendChild(a); a.click(); a.remove(); }, true);
     btn('Fermer', close);
   });

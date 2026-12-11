@@ -1,0 +1,22 @@
+Évolud v6.81 – fait par Saïd (11/12/2026) – base : v6.80
+
+OBJET : bouton « 🔄 Gamma → Évolud » sur iPhone : « Problème : Load failed. Les données Gamma ont bien été lues mais pas envoyées. »
+
+CAUSE : à l'étape 4/4, gamma.js envoyait 3 paquets EN MÊME TEMPS au serveur Google. Le serveur les traite un par un :
+le 3e attendait trop longtemps, Safari coupait la connexion (« Load failed »). Après 4 essais rapprochés (2 à 6 s),
+UN seul paquet raté faisait échouer toute la mise à jour.
+
+CORRECTIF (gamma.js uniquement) :
+ 1. Les paquets partent un par un, et sont plus petits (60 Ko au lieu de 90 Ko).
+ 2. Jusqu'à 6 essais par paquet, espacés de 3 s à 30 s.
+ 3. Un paquet raté n'arrête plus tout : on envoie les autres, puis on refait les ratés après 15 s.
+ 4. S'il en reste : bouton « 🔁 Réessayer l'envoi » qui renvoie seulement ces paquets, sans relire Gamma
+    (le bouton « Télécharger le fichier » reste là en secours).
+ 5. Message clair au lieu de « Load failed » : « connexion au serveur Évolud coupée (réseau faible ou serveur Google occupé) ».
+
+TESTÉ (Chrome automatisé, faux Gamma + faux serveur, 400 logements) : envoi normal OK ; un paquet qui échoue 7 fois de suite
+passe quand même ; serveur coupé → bouton Réessayer → mise à jour terminée. L'ancienne version échouait dans le même cas.
+PAS TESTÉ : sur iPhone avec le vrai serveur Google.
+
+FICHIER À METTRE SUR GITHUB (remplacer) : gamma.js
+EN CAS DE PROBLÈME : remettre gamma.js de la v6.80.
