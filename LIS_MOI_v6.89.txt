@@ -1,0 +1,19 @@
+ÉVOLUD v6.89 – LIS_MOI (fait par Saïd OUFQIR, 14/12/2026)
+=============================================================
+Nouveauté : 🏙️ CITÉ EN 3D (cite3d.js) – module séparé, ajouté par-dessus, LECTURE SEULE, sans bibliothèque, hors ligne.
+- Bouton 🏙️ à côté de « Synchro » (ou adresse #/cite3d).
+- Une rangée par rue (commune + rue), une maison par logement dans l'ordre des numéros.
+- Toit : rouge = bloqué (statut bloquant ou tâche bloquée) · bleu = travaux en cours · orange = VTE faite / travaux pas
+  démarrés ou VTS programmée · vert = VTS faite · gris = à venir. Façade remplie = avancement. Scénario 13 / lourd plus haut.
+- Bulles : bloqués, travaux en cours, en attente, amiante au diag, VTS faites, montant des commandes (cliquables).
+- Glisser = tourner, molette / pincer = zoom, clic droit / 2 doigts = déplacer ; appui sur une maison = carte
+  (UG, adresse, état, scénario, VTE, VTS, amiante, montant) + « Ouvrir le logement ».
+- Données lues : window.EvoludCarte.donnees() (carte d'Évolud) + DB.taches (tâches bloquées). Rien n'est modifié.
+sw.js : + cite3d.js (cache + injection dans la page), cache evolud-v689.
+
+Testé : maquette Évolud (535 logements, 12 rues), iPhone et PC simulés, rotation, zoom, sélection, ouverture du logement, 0 erreur.
+PAS testé sur le vrai Évolud avant mise en ligne (accord de Saïd le 14/12/2026 à 22h11).
+Retour arrière si problème : retirer 'cite3d.js' des deux listes de sw.js et repasser le cache en evolud-v690.
+
+En attente (préparé, PAS en ligne) : 📑 DOE automatique à la VTS (doe.js + pdf-lib.min.js) – nécessite le robot Google
+« ERBM_DALUX » v1.2 ; voir le zip Evolud_v6.89_a_envoyer_GitHub (version 3D + DOE).
