@@ -170,7 +170,7 @@
     if (document.getElementById('erl-css')) return;
     var s = document.createElement('style'); s.id = 'erl-css';
     s.textContent = [
-      '.erl-fab{position:fixed;left:14px;bottom:calc(206px + env(safe-area-inset-bottom));z-index:2147483000;width:50px;height:50px;border-radius:50%;border:0;background:#23355f;color:#fff;font:700 22px/50px system-ui,-apple-system,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer}',
+      '.erl-fab{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:calc(206px + env(safe-area-inset-bottom));z-index:2147483000;width:50px;height:50px;border-radius:50%;border:0;background:#23355f;color:#fff;font:700 22px/50px system-ui,-apple-system,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer}',
       '.erl{position:fixed;inset:0;z-index:2147483100;background:#eef1f6;color:#1d2433;font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow:auto;display:none;-webkit-overflow-scrolling:touch}.erl.open{display:block}',
       '.erl *{box-sizing:border-box}',
       '.erl-top{position:sticky;top:0;z-index:2;background:#23355f;color:#fff;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;display:flex;align-items:center;gap:8px}',
