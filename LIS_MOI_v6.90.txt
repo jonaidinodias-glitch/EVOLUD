@@ -1,0 +1,21 @@
+Évolud v6.90 – fait par Saïd (15/12/2026) – base : v6.89 (GitHub du 14/12/2026)
+
+OBJET : nouvel écran 📊 RÉALISÉ (module autonome realise.js, non chiffré)
+ - Bouton rond « 📊 » à GAUCHE, au-dessus du bouton logistique (le ⚖️ reste à droite)
+ - Tâches réalisées à l'instant T par prestation : faites / total / reste / attente diag / % / aujourd'hui / hier / 7 j / mois
+ - Jour par jour (30, 60, 90 ou 365 jours) : graphique + détail par prestation
+ - Filtre entreprise (BBNE, GDS, ISOWECK…) et recherche UG
+ - Bouton « Excel » : fichier Evolud_Realise_AAAA-MM-JJ.csv (récap + matrice jour × prestation)
+ - Bouton 📥 : import du .csv de l'onglet « Taches » du Google Sheet serveur (secours si l'appareil n'a pas les tâches)
+ Règle : réalisée = tâche non supprimée avec date « terminée le » (planning Excel / appli) ou déposée Gamma.
+ Date retenue : « terminée le », sinon « déposée Gamma le ». Rien d'autre n'est modifié dans l'appli (lecture seule).
+
+FICHIERS À METTRE SUR GITHUB : realise.js (nouveau) · sw.js (cache evolud-v690, realise.js ajouté ; cite3d.js de la v6.89 conservé)
+
+
+TESTÉ : syntaxe ; Chrome automatisé écran iPhone : lecture des tâches dans l'appli simulée, import d'un .csv Taches
+        (avec et sans colonne json, tâche supprimée exclue, statut « Déposée Gamma »), compteurs vérifiés, 0 erreur.
+PAS TESTÉ : avec les vraies données Évolud (code de l'appli chiffré, je ne sais pas exactement où l'appli garde
+        les tâches en mémoire → si l'écran dit « Aucune tâche trouvée », utiliser 📥 avec le .csv Taches) ;
+        exclusion des logements annulés (pas d'info sur les tâches) ; position du bouton à côté des autres boutons.
+EN CAS DE PROBLÈME : remettre sw.js de la version précédente (realise.js seul ne fait rien sans sw.js).
