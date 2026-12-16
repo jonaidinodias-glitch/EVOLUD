@@ -984,7 +984,8 @@ window.EvoludCos = { donnees: donnees, texteRelance: texteRelance, textePoint: t
 'use strict';
 if (window.__evXlPartage) return; window.__evXlPartage = 1;
 var XK = 'evo_xld_planning';
-var local = function () { try { return JSON.parse(localStorage.getItem(XK) || 'null'); } catch (e) { return null; } };
+var brut0 = null, lu0 = null;   /* v6.91 : le planning n'est redécodé que s'il a changé */
+var local = function () { try { var b = localStorage.getItem(XK); if (b === brut0) return lu0; lu0 = JSON.parse(b || 'null'); brut0 = b; return lu0; } catch (e) { return null; } };
 var meta = function () { try { var m = DB.params && DB.params.xldMeta; return m && !m.deleted && m.v ? m.v : null; } catch (e) { return null; } };
 var peut = function () { try { return typeof ME !== 'undefined' && ME && typeof can === 'function' && can('conducteur', 'chef', 'direction'); } catch (e) { return false; } };
 var dit = function (m) { try { if (typeof toast === 'function') toast(m); } catch (e) { } };
@@ -5070,12 +5071,12 @@ var appEl = function () { return document.getElementById('app'); };
 var cle = function (h) { return String(h || '#/home').split('?')[0] === '#/' ? '#/home' : (h || '#/home'); };
 
 /* ---------- 1. synchro automatique sans redessin ---------- */
-function sig() { var n = 0, m = 0; try { Object.keys(DB).forEach(function (c) { if (c === 'meta') return; var o = DB[c] || {}; for (var k in o) { n++; var u = o[k] && o[k].updatedAt || 0; if (u > m) m = u; } }); } catch (e) { } return n + ':' + m; }
+function sig() { var n = 0, m = 0; try { Object.keys(DB).forEach(function (c) { if (c === 'meta') return; var o = DB[c] || {}; for (var k in o) { if (c === 'params' && k.indexOf('pres_') === 0) continue; n++; var u = o[k] && o[k].updatedAt || 0; if (u > m) m = u; } }); } catch (e) { } return n + ':' + m; }
 function pastille() { var b = document.getElementById('evNew'); if (!b) { b = document.createElement('button'); b.id = 'evNew'; b.textContent = '🔄 Nouvelles données · toucher pour afficher'; document.body.appendChild(b);
   b.onclick = function () { b.style.display = 'none'; CACHE = {}; try { render(); } catch (e) { } }; } b.style.display = 'block'; }
 function brancherSync() {
   if (typeof window.sync !== 'function' || window.sync.__ev) return;
-  var s0 = window.sync, w = function (manuel) { var a = sig(), self = this, args = arguments;
+  var s0 = window.sync, w = function (manuel) { try { if (!document.hidden && window.EvoludPresence) EvoludPresence.signaler(false); } catch (e) { } var a = sig(), self = this, args = arguments;
     return Promise.resolve(s0.apply(self, args)).then(function (r) { if (sig() !== a) { VER++; if (!manuel) pastille(); } if (manuel) { var b = document.getElementById('evNew'); if (b) b.style.display = 'none'; } return r; }); };
   w.__ev = 1; window.sync = w;
   try { window.editing = function () { return true; }; } catch (e) { }   // la synchro auto ne redessine plus jamais l'écran ouvert
@@ -5191,7 +5192,7 @@ var ecran = function () { return String(location.hash || '#/home').split('?')[0]
 function signaler(force) {
   try {
     if (typeof ME === 'undefined' || !ME || !ME.id || typeof upsert !== 'function' || !DB.params) return;
-    var now = Date.now(); if (!force && now - DER < 120000) return; DER = now;
+    var now = Date.now(); if (!force && now - DER < 600000) return; DER = now;   /* v6.91 : 10 min au lieu de 2 (évite « 1 en attente » permanent) */
     var id = 'pres_' + ME.id, old = (DB.params[id] && DB.params[id].v) || {}, h = Array.isArray(old.h) ? old.h.slice() : [];
     var dev = ''; try { dev = devCode(); } catch (e) { }
     var nouvelle = !old.t || now - old.t > 30 * 60000 || old.d !== dev;
@@ -5211,7 +5212,7 @@ function page() {
   signaler(true);
   var L = []; try { Object.keys(DB.params).forEach(function (k) { var p = DB.params[k]; if (/^pres_/.test(k) && p && !p.deleted && p.v && p.v.t) L.push(p.v); }); } catch (x) { }
   L.sort(function (a, b) { return b.t - a.t; });
-  var now = Date.now(), en = L.filter(function (x) { return now - x.t < 5 * 60000; }), auj = L.filter(function (x) { return now - x.t >= 5 * 60000 && new Date(x.t).toDateString() === new Date().toDateString(); }), av = L.filter(function (x) { return en.indexOf(x) < 0 && auj.indexOf(x) < 0; });
+  var now = Date.now(), en = L.filter(function (x) { return now - x.t < 15 * 60000; }), auj = L.filter(function (x) { return now - x.t >= 15 * 60000 && new Date(x.t).toDateString() === new Date().toDateString(); }), av = L.filter(function (x) { return en.indexOf(x) < 0 && auj.indexOf(x) < 0; });
   var R = (typeof ROLES !== 'undefined' && ROLES) || {};
   var sem = function (x) { return (x.h || []).filter(function (s) { return now - s[0] < 7 * 864e5; }).length; };
   var ligne = function (x, pt) { return '<details style="border-top:1px solid #eee;padding:8px 2px"><summary style="cursor:pointer;list-style:none;display:flex;gap:10px;align-items:center">' +
@@ -5220,15 +5221,13 @@ function page() {
     '<div class="small" style="margin:6px 0 0 24px">' + ((x.h || []).length ? (x.h || []).map(function (s) { return '• ' + fmt(s[0]) + ' — ' + e(s[2] || '') + (s[1] ? ' (' + e(s[1]) + ')' : ''); }).join('<br>') : 'pas encore d\'historique') + '</div></details>'; };
   var bloc = function (t, A, pt) { return A.length ? '<div class="card"><h3>' + t + ' (' + A.length + ')</h3>' + A.map(function (x) { return ligne(x, pt); }).join('') + '</div>' : ''; };
   var app = document.getElementById('app'); if (!app) return;
-  app.innerHTML = '<div class="card" style="border-left:5px solid #2F5597"><h3>👥 Qui se connecte à l\'appli</h3><div class="small mut">Chaque personne apparaît dès qu\'elle ouvre l\'appli (version 6.56 ou plus récente). « En ligne » = actif depuis moins de 5 minutes. Touchez une ligne pour voir ses dernières ouvertures. Mise à jour à chaque synchro.</div></div>' +
+  app.innerHTML = '<div class="card" style="border-left:5px solid #2F5597"><h3>👥 Qui se connecte à l\'appli</h3><div class="small mut">Chaque personne apparaît dès qu\'elle ouvre l\'appli (version 6.56 ou plus récente). « En ligne » = actif depuis moins de 15 minutes. Touchez une ligne pour voir ses dernières ouvertures. Mise à jour à chaque synchro.</div></div>' +
     (L.length ? bloc('🟢 En ligne maintenant', en, '🟢') + bloc('🟡 Aujourd\'hui', auj, '🟡') + bloc('⚪ Avant aujourd\'hui', av, '⚪') : '<div class="card small mut">Personne n\'a encore été vu : la liste se remplit dès que chacun aura ouvert la nouvelle version.</div>');
 }
 (window.EVX_READY || Promise.resolve()).then(function () {
   (function reg() { if (typeof routes === 'undefined') return setTimeout(reg, 300); routes.connexions = page; if (/^#\/connexions/.test(location.hash) && typeof render === 'function') render(); })();
   setTimeout(function () { signaler(true); }, 4000);
-  setInterval(function () { if (!document.hidden) signaler(false); }, 60000);
-  window.addEventListener('hashchange', function () { signaler(false); });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) signaler(false); });
+  /* v6.91 : plus de minuterie ici – le signal est ajouté juste avant une synchro (voir brancherSync), il ne reste donc plus en attente */
   (function grp() { var O = window.EvoludOptions; if (!O || !O.GROUPES) return setTimeout(grp, 500); if (O.GROUPES.__pres) return; O.GROUPES.__pres = 1;
     var g = O.GROUPES.filter(function (x) { return /Pilotage/.test(x[0]); })[0] || O.GROUPES[0]; g[1].push(['#/connexions', '👥', 'Qui se connecte', 'en ligne, aujourd\'hui, historique']); })();
 });

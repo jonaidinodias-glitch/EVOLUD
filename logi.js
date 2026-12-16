@@ -51,16 +51,18 @@
   // v5.31.9 : plus de bouton flottant. Les outils sont ajoutés comme boutons sur l'Accueil, à côté de « Brief ».
   // Le bouton flottant ⚖️ (Scénarios & MEXT), qui recouvrait le « ? », est aussi rangé à cet endroit.
   function balance() {
-    var bs = document.body.querySelectorAll('*');
-    for (var i = 0; i < bs.length; i++) { var el = bs[i]; if (el.closest && el.closest('#evLogiWrap')) continue;
-      var t = (el.textContent || '').trim();
-      if (t.length <= 4 && t.indexOf('\u2696') >= 0 && !el.firstElementChild) { var x = el; while (x && x !== document.body) { if (getComputedStyle(x).position === 'fixed') { x.__evLeaf = el; return x; } x = x.parentElement; } } }
+    /* v6.91 : recherche directe du symbole au lieu de relire toute la page */
+    var tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), nd;
+    while ((nd = tw.nextNode())) { if (nd.data.indexOf('\u2696') < 0) continue; var el = nd.parentElement;
+      if (!el || el.firstElementChild || el.closest('#evLogiWrap') || (el.textContent || '').trim().length > 4) continue;
+      var x = el; while (x && x !== document.body) { if (getComputedStyle(x).position === 'fixed') { x.__evLeaf = el; return x; } x = x.parentElement; } }
     return null;
   }
   function findBrief() {
-    var all = document.body.querySelectorAll('button,a,div,span,label,li'), best = null;
-    for (var i = 0; i < all.length; i++) { var t = (all[i].textContent || '').replace(/\s+/g, ' ').trim();
-      if (t.length < 14 && /Brief$/.test(t) && all[i].offsetParent) { best = all[i]; break; } }
+    /* v6.91 : on cherche directement le mot « Brief » au lieu de relire le texte de toute la page */
+    var best = null, tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), nd;
+    while ((nd = tw.nextNode())) { if (!/Brief\s*$/.test(nd.data)) continue; var pe = nd.parentElement && nd.parentElement.closest('button,a,div,span,label,li');
+      if (!pe || !pe.offsetParent) continue; var t = (pe.textContent || '').replace(/\s+/g, ' ').trim(); if (t.length < 14 && /Brief$/.test(t)) { best = pe; break; } }
     if (!best) return null;
     // remonte jusqu'au « bouton » complet (dernier parent dont le texte reste « ☀️ Brief »)
     while (best.parentElement && best.parentElement !== document.body) {
@@ -69,7 +71,7 @@
     return best;
   }
   function chips() {
-    if (wrap && wrap.classList.contains('on')) return;
+    if (document.hidden || (wrap && wrap.classList.contains('on'))) return;
     var brief = findBrief();
     var bal = balance();
     if (bal && brief && !bal.__evHid) { bal.__evHid = 1; bal.setAttribute('data-ev-hide', '1');
@@ -91,7 +93,7 @@
       var c = mk(d[0], d[1], d[2]); after.parentNode.insertBefore(c, after.nextSibling); after = c; });
   }
   function vis() { btn.style.display = 'none'; menu.classList.remove('on'); }
-  function add() { setInterval(chips, 800); chips(); }
+  function add() { setInterval(chips, 2000); chips(); }
   if (document.body) add(); else document.addEventListener('DOMContentLoaded', add);
   window.EvoludOuvrirLogistique = function () { open('logi'); };
   window.EvoludOuvrirIndex = function () { open('idx'); };
