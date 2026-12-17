@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0f1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PILOTIS">
+<link rel="manifest" href="manifest.json">
+<title>PILOTIS — Devis, chantiers, appels d'offres</title>
+<style>
+:root{--bg:#0a0f1e;--p:#111a30;--p2:#15213c;--l:#28324c;--l2:#3a4870;--c:#c9a24b;--c2:#8fb3e0;--t:#eef2f8;--m:#9aa6bd;
+--go:#4cc38a;--cond:#c6cf6a;--rev:#e0a54a;--nogo:#e5736b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--t);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+body{background:linear-gradient(rgba(201,162,75,.028) 1px,transparent 1px) 0 0/34px 34px,linear-gradient(90deg,rgba(201,162,75,.028) 1px,transparent 1px) 0 0/34px 34px,radial-gradient(ellipse at 88% -22%,#1b2a4e,transparent 55%),var(--bg)}
+a{color:var(--c)}
+button{font-family:inherit;cursor:pointer}
+input,select,textarea{font-family:inherit;font-size:15px}
+.hide{display:none!important}
+#login{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:22px;z-index:1000;background:radial-gradient(ellipse at 80% -10%,#1b2a4e,transparent 55%),var(--bg)}
+#login .box{background:linear-gradient(180deg,var(--p2),var(--p));border:1px solid var(--l2);border-radius:18px;padding:30px 24px;width:100%;max-width:360px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+#login h1{margin:0;text-align:center;color:var(--c);letter-spacing:5px;font-size:24px}
+#login .eb{text-align:center;color:var(--m);font-size:11px;letter-spacing:2px;text-transform:uppercase;margin:6px 0 20px}
+#login label{display:block;font-size:12px;color:var(--m);margin:12px 0 4px}
+#login input{width:100%;padding:11px;border:1px solid var(--l);border-radius:9px;background:#0a1324;color:var(--t)}
+#login button{width:100%;margin-top:20px;padding:12px;border:0;border-radius:9px;background:var(--c);color:#1a1205;font-weight:800;font-size:16px}
+#login .err{color:var(--nogo);font-size:13px;text-align:center;margin-top:12px;min-height:16px}
+#login .hint{text-align:center;color:var(--m);font-size:11px;margin-top:14px;opacity:.7}
+#app{max-width:1000px;margin:0 auto;padding:0 0 92px}
+header.top{position:sticky;top:0;z-index:40;background:rgba(10,15,30,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--l);padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:12px}
+header.top .brand{color:var(--c);font-weight:800;letter-spacing:3px;display:flex;align-items:center;gap:8px}
+header.top .brand i{width:9px;height:9px;border-radius:50%;background:var(--c);box-shadow:0 0 10px var(--c)}
+header.top h2{margin:0;font-size:15px;flex:1;font-weight:700;color:var(--t)}
+.view{padding:14px}
+.card{background:linear-gradient(180deg,var(--p2),var(--p));border:1px solid var(--l);border-radius:14px;padding:16px;margin-bottom:12px}
+.card.hl{border-color:var(--l2);box-shadow:0 0 0 1px rgba(201,162,75,.08)}
+.card h3{margin:0 0 10px;font-size:15px}
+.eb{color:var(--c);letter-spacing:2px;font-size:11px;font-weight:800;text-transform:uppercase}
+h1{font-size:26px;margin:4px 0 12px;letter-spacing:-.3px}
+label.f{display:block;font-size:12px;color:var(--m);margin:10px 0 4px}
+input.i,select.i,textarea.i{width:100%;padding:10px;border:1px solid var(--l);border-radius:9px;background:#0a1324;color:var(--t)}
+textarea.i{min-height:70px;resize:vertical}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.btn{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:9px;padding:10px 14px;font-weight:800;font-size:14px;background:var(--c);color:#1a1205}
+.btn.sec{background:#1b2740;color:var(--c);border:1px solid var(--l2)}
+.btn.ghost{background:transparent;color:var(--c);border:1px solid var(--l2)}
+.btn.sm{padding:7px 10px;font-size:13px}
+.btn.block{width:100%;justify-content:center}
+.btn.bad{background:#3a1c1c;color:var(--nogo)}
+.row{display:flex;gap:8px;align-items:center}
+.wrap{display:flex;gap:8px;flex-wrap:wrap}
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+@media(min-width:720px){.kpis{grid-template-columns:repeat(4,1fr)}}
+.kpi{background:#0c1526;border:1px solid var(--l);border-radius:12px;padding:12px}
+.kpi .v{font-size:21px;font-weight:800}
+.kpi .l{font-size:12px;color:var(--m)}
+table.t{width:100%;border-collapse:collapse;font-size:13px}
+table.t th,table.t td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--l);vertical-align:top}
+table.t th{color:var(--m);font-size:10.5px;text-transform:uppercase;letter-spacing:.5px}
+table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:800;border:1px solid var(--l)}
+.p-go{color:var(--go)}.p-cond{color:var(--cond)}.p-rev{color:var(--rev)}.p-nogo{color:var(--nogo)}.p-i{color:var(--c2)}
+.muted{color:var(--m)}
+.tot{font-weight:800;font-variant-numeric:tabular-nums}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:50;background:rgba(10,15,30,.96);backdrop-filter:blur(10px);border-top:1px solid var(--l);display:flex;padding:6px 2px calc(6px + env(safe-area-inset-bottom))}
+nav.tabs button{flex:1;background:none;border:0;color:var(--m);font-size:10px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px;border-radius:10px}
+nav.tabs button .ic{font-size:18px}
+nav.tabs button.on{color:var(--c)}
+.drop{border:1.5px dashed var(--l2);border-radius:12px;padding:22px;text-align:center;color:var(--m);background:#0c1526}
+.drop.over{border-color:var(--c);color:var(--t)}
+.fileItem{display:flex;gap:10px;align-items:center;padding:10px;border:1px solid var(--l);border-radius:10px;margin-top:8px;background:#0c1526}
+.fileItem .ic{font-size:22px}
+.fileItem .main{flex:1;min-width:0}
+.fileItem .main b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.note{background:rgba(143,179,224,.08);border:1px solid rgba(143,179,224,.3);border-radius:10px;padding:10px 12px;font-size:13px;color:#cfe0f5}
+.decision{border:1px solid var(--l2);border-radius:12px;padding:18px;background:radial-gradient(ellipse at 0 0,rgba(201,162,75,.08),transparent 60%),#0b1322;text-align:center}
+.decision .big{font-size:30px;font-weight:900;letter-spacing:1px}
+.scrollx{overflow-x:auto}
+dialog{border:0;border-radius:16px;padding:0;width:min(600px,94vw);background:var(--p);color:var(--t);box-shadow:0 20px 60px rgba(0,0,0,.6)}
+dialog::backdrop{background:rgba(5,8,16,.6)}
+.dlg-h{background:#0c1526;border-bottom:1px solid var(--l);padding:12px 16px;display:flex;gap:10px;align-items:center;position:sticky;top:0}
+.dlg-h h3{margin:0;flex:1;font-size:15px}
+.dlg-b{padding:16px;max-height:72vh;overflow:auto}
+.dlg-f{padding:12px 16px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--l);display:flex;gap:8px;justify-content:flex-end;position:sticky;bottom:0;background:var(--p)}
+.sign{text-align:center;color:var(--m);font-size:11px;opacity:.6;padding:16px 10px 2px}
+.fab{position:fixed;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:45;width:52px;height:52px;border-radius:50%;border:0;background:var(--c);color:#1a1205;font-size:26px;box-shadow:0 6px 18px rgba(201,162,75,.35)}
+.seg{display:flex;background:#0c1526;border:1px solid var(--l);border-radius:10px;padding:3px;gap:3px;margin-bottom:12px;overflow:auto}
+.seg button{flex:1;border:0;background:none;color:var(--m);padding:8px;border-radius:8px;font-weight:700;font-size:13px;white-space:nowrap}
+.seg button.on{background:#1b2740;color:var(--c)}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--l2);border-top-color:var(--c);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+
+<div id="login">
+  <div class="box">
+    <h1>PILOTIS</h1>
+    <div class="eb">Devis · Chantiers · Appels d'offres</div>
+    <label for="lu">Identifiant</label>
+    <input id="lu" autocomplete="username" autocapitalize="none" spellcheck="false">
+    <label for="lp">Mot de passe</label>
+    <input id="lp" type="password" autocomplete="current-password">
+    <button id="lgo">Entrer</button>
+    <div class="err" id="lerr"></div>
+    <div class="hint" id="lhint"></div>
+  </div>
+</div>
+
+<div id="app" class="hide">
+  <header class="top"><span class="brand"><i></i>PILOTIS</span><h2 id="title">Accueil</h2>
+    <button class="btn sec sm" id="install" style="display:none">Installer</button></header>
+  <div id="view" class="view"></div>
+  <div class="sign">Conçu et développé par Saïd Oufqir</div>
+</div>
+
+<button id="fab" class="fab hide">+</button>
+
+<nav class="tabs hide" id="nav">
+  <button data-go="accueil" class="on"><span class="ic">🏠</span>Accueil</button>
+  <button data-go="ao"><span class="ic">🎯</span>Appels d'offres</button>
+  <button data-go="devis"><span class="ic">📄</span>Devis</button>
+  <button data-go="chantiers"><span class="ic">🏗️</span>Chantiers</button>
+  <button data-go="entreprise"><span class="ic">⚙️</span>Réglages</button>
+</nav>
+
+<dialog id="dlg"></dialog>
+
+<!-- Librairies de lecture de documents (chargées à la demande) -->
+<script>
+"use strict";
+/* ================================================================
+   PILOTIS — édition web (PWA)
+   Lit les documents DCE (PDF, Word, Excel) directement dans le navigateur.
+   Conçu et développé par Saïd Oufqir.
+   100% local : données stockées dans le navigateur (localStorage).
+   ================================================================ */
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf=new Intl.NumberFormat('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const nf0=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:0});
+const eur=n=>nf.format(isFinite(n)?n:0)+' €', eur0=n=>nf0.format(isFinite(n)?n:0)+' €';
+const num=v=>{const n=parseFloat(String(v).replace(/\s/g,'').replace(',','.'));return isFinite(n)?n:0;};
+const today=()=>new Date().toISOString().slice(0,10);
+const frd=iso=>{if(!iso)return '';const p=String(iso).slice(0,10).split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:iso;};
+
+/* ---------- données ---------- */
+const KEY='pilotis_web_v1';
+function seed(){return{
+  user:{login:'admin',pwd:'pilotis'},
+  ent:{nom:'',siret:'',adresse:'',cp:'',ville:'',tel:'',email:'',coutH:40,fg:15,marge:5,tva:20,seuilCharge:80,
+       mentions:'Règlement à 30 jours. Pénalités de retard : 3× le taux légal. Assurance décennale souscrite.'},
+  affaires:[], ao:[]
+};}
+let DB=load();
+function load(){try{const r=JSON.parse(localStorage.getItem(KEY));if(r&&r.ent)return r;}catch(e){}return seed();}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(DB));}catch(e){toast('Mémoire pleine — exporte une sauvegarde');}}
+
+/* ---------- calcul devis ---------- */
+function dsL(l){return num(l.moH)*num(DB.ent.coutH)+num(l.mat)+num(l.matl);}
+function pvL(l){const fg=l.fg===''||l.fg==null?num(DB.ent.fg):num(l.fg);const mg=l.marge===''||l.marge==null?num(DB.ent.marge):num(l.marge);return dsL(l)*(1+fg/100)*(1+mg/100);}
+function totL(l){return pvL(l)*num(l.qte);}
+function devHT(d){return (d.lignes||[]).reduce((s,l)=>s+totL(l),0)*(1-num(d.remise||0)/100);}
+function devTVA(d){return (d.lignes||[]).reduce((s,l)=>{const t=l.tva===''||l.tva==null?num(DB.ent.tva):num(l.tva);return s+totL(l)*t/100;},0)*(1-num(d.remise||0)/100);}
+function devTTC(d){return devHT(d)+devTVA(d);}
+function devDS(d){return (d.lignes||[]).reduce((s,l)=>s+dsL(l)*num(l.qte),0)*(1-num(d.remise||0)/100);}
+
+/* ---------- chargement paresseux des librairies ---------- */
+const LIBS={
+  xlsx:'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+  mammoth:'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js',
+  pdf:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'
+};
+const _loaded={};
+function charger(nom){
+  if(_loaded[nom])return Promise.resolve();
+  return new Promise((ok,ko)=>{const s=document.createElement('script');s.src=LIBS[nom];s.onload=()=>{_loaded[nom]=1;ok();};s.onerror=()=>ko(new Error('Chargement '+nom+' impossible (connexion internet nécessaire la première fois).'));document.head.appendChild(s);});
+}
+
+/* ---------- lecture des documents ---------- */
+async function lireFichier(file){
+  const ext=(file.name.split('.').pop()||'').toLowerCase();
+  const buf=await file.arrayBuffer();
+  if(ext==='xlsx'||ext==='xlsm'||ext==='xls'||ext==='csv'){
+    await charger('xlsx');
+    const wb=XLSX.read(buf,{type:'array'});
+    const feuilles=wb.SheetNames.map(n=>({nom:n, rows:XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,blankrows:false,defval:''})}));
+    return {type:'tableur', ext, feuilles};
+  }
+  if(ext==='docx'){
+    await charger('mammoth');
+    const r=await mammoth.extractRawText({arrayBuffer:buf});
+    return {type:'texte', ext, texte:r.value};
+  }
+  if(ext==='pdf'){
+    await charger('pdf');
+    pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+    const pdf=await pdfjsLib.getDocument({data:buf}).promise;
+    let t='';const N=Math.min(pdf.numPages,40);
+    for(let i=1;i<=N;i++){const pg=await pdf.getPage(i);const c=await pg.getTextContent();t+=c.items.map(x=>x.str).join(' ')+'\n\n';}
+    return {type:'texte', ext, texte:t, pages:pdf.numPages, lus:N};
+  }
+  if(ext==='txt'){return {type:'texte', ext, texte:new TextDecoder().decode(buf)};}
+  throw new Error('Format non géré : .'+ext+' (PDF, Word .docx, Excel .xlsx, texte).');
+}
+
+/* détecte une DPGF dans un tableur : colonnes désignation + quantité */
+function detecteDPGF(feuilles){
+  for(const f of feuilles){
+    const rows=f.rows; if(!rows||rows.length<2)continue;
+    // trouver la ligne d'en-tête
+    let hi=-1,cDes=-1,cQte=-1,cU=-1;
+    for(let i=0;i<Math.min(rows.length,15);i++){
+      const r=(rows[i]||[]).map(x=>String(x).toLowerCase());
+      const d=r.findIndex(x=>/d[ée]signation|ouvrage|libell|prestation|nature/.test(x));
+      const q=r.findIndex(x=>/^qu?t[ée]?$|quantit|^q$/.test(x.trim()));
+      if(d>=0&&q>=0){hi=i;cDes=d;cQte=q;cU=r.findIndex(x=>/unit[ée]|^u$|^un$/.test(x.trim()));break;}
+    }
+    if(hi<0)continue;
+    const lignes=[];
+    for(let i=hi+1;i<rows.length;i++){
+      const r=rows[i]||[];const des=String(r[cDes]||'').trim();const q=num(r[cQte]);
+      if(!des)continue;
+      lignes.push({des, qte:q||0, unite:cU>=0?String(r[cU]||'').trim():'u'});
+    }
+    if(lignes.length)return {feuille:f.nom, lignes};
+  }
+  return null;
+}
+
+/* ---------- navigation ---------- */
+let TAB='accueil';
+const TITRES={accueil:'Accueil',ao:'Appels d\'offres',devis:'Devis',chantiers:'Chantiers',entreprise:'Réglages'};
+function go(t){TAB=t;$$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.go===t));$('#title').textContent=TITRES[t];render();window.scrollTo(0,0);}
+$$('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.go));
+
+function render(){const v=$('#view');$('#fab').classList.add('hide');
+  if(TAB==='accueil')return rAccueil(v);
+  if(TAB==='ao')return rAO(v);
+  if(TAB==='devis')return rDevis(v);
+  if(TAB==='chantiers')return rChantiers(v);
+  if(TAB==='entreprise')return rEnt(v);
+}
+
+/* ---------- login ---------- */
+$('#lhint').textContent='Première fois : admin / pilotis (à changer dans Réglages).';
+$('#lu').value=DB.user.login||'admin';
+function doLogin(){const u=$('#lu').value.trim(),p=$('#lp').value;
+  if(u===DB.user.login&&p===DB.user.pwd){$('#login').classList.add('hide');$('#app').classList.remove('hide');$('#nav').classList.remove('hide');go('accueil');}
+  else $('#lerr').textContent='Identifiant ou mot de passe incorrect.';}
+$('#lgo').onclick=doLogin;$('#lp').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
+
+/* ================= ACCUEIL ================= */
+function rAccueil(v){
+  const dv=DB.affaires.flatMap(a=>(a.devis||[]).map(d=>({...d,_a:a})));
+  const signe=dv.filter(d=>d.statut==='Accepté').reduce((s,d)=>s+devTTC(d),0);
+  const aoGo=DB.ao.filter(a=>a.decision==='GO').length;
+  v.innerHTML=`<div class="eb">Centre de commandement</div><h1>Bonjour 👋</h1>
+   <div class="kpis">
+     <div class="kpi"><div class="v">${eur0(signe)}</div><div class="l">CA signé</div></div>
+     <div class="kpi"><div class="v">${DB.affaires.length}</div><div class="l">Affaires</div></div>
+     <div class="kpi"><div class="v">${dv.length}</div><div class="l">Devis</div></div>
+     <div class="kpi"><div class="v">${aoGo}</div><div class="l">AO en GO</div></div>
+   </div>
+   <div class="card"><h3>Que veux-tu faire ?</h3>
+     <div class="wrap">
+       <button class="btn" data-g="ao">🎯 Analyser un appel d'offres</button>
+       <button class="btn sec" data-g="devis">📄 Faire un devis</button>
+       <button class="btn sec" data-g="chantiers">🏗️ Suivre un chantier</button>
+     </div>
+     <p class="note" style="margin-top:12px">Dépose un DCE (PDF, Word ou Excel) dans « Appels d'offres » : PILOTIS le lit directement sur ton téléphone, détecte la DPGF et t'aide à chiffrer et décider GO / NO-GO.</p>
+   </div>`;
+  $$('[data-g]',v).forEach(b=>b.onclick=()=>go(b.dataset.g));
+}
+
+/* ================= APPELS D'OFFRES ================= */
+function rAO(v){
+  $('#fab').classList.remove('hide');$('#fab').onclick=()=>nouvelAO();
+  v.innerHTML=`<div class="eb">Palier Gold</div><h1>Appels d'offres</h1>
+   <div class="card hl"><h3>📂 Lire un DCE</h3>
+     <div class="drop" id="drop">Touche ici pour choisir un fichier<br><span class="muted" style="font-size:12px">PDF · Word (.docx) · Excel (.xlsx) · texte</span>
+       <input type="file" id="fin" accept=".pdf,.docx,.xlsx,.xlsm,.xls,.csv,.txt" multiple hidden></div>
+     <div id="docres"></div>
+   </div>
+   <div class="list">${DB.ao.length?DB.ao.map(a=>`<div class="fileItem" data-ao="${a.id}">
+      <div class="ic">🎯</div><div class="main"><b>${esc(a.nom||'Consultation')}</b>
+      <small class="muted">${esc(a.moa||'')} · ${a.montant?eur0(a.montant):'montant ?'} · ${aoPill(a)}</small></div></div>`).join(''):'<p class="muted">Aucun appel d\'offres enregistré. Touche + pour en créer un, ou dépose un DCE ci-dessus.</p>'}</div>`;
+  const fin=$('#fin',v),drop=$('#drop',v);
+  drop.onclick=()=>fin.click();
+  drop.ondragover=e=>{e.preventDefault();drop.classList.add('over');};
+  drop.ondragleave=()=>drop.classList.remove('over');
+  drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');if(e.dataTransfer.files.length)traiterFichiers(e.dataTransfer.files);};
+  fin.onchange=()=>{if(fin.files.length)traiterFichiers(fin.files);};
+  $$('[data-ao]',v).forEach(el=>el.onclick=()=>ouvrirAO(el.dataset.ao));
+}
+function aoPill(a){if(a.decision==='GO')return '<span class="pill p-go">GO</span>';if(a.decision==='NO-GO')return '<span class="pill p-nogo">NO-GO</span>';return '<span class="pill p-rev">à décider</span>';}
+
+async function traiterFichiers(files){
+  const res=$('#docres');res.innerHTML='';
+  for(const f of files){
+    const item=document.createElement('div');item.className='fileItem';
+    item.innerHTML=`<div class="ic">${icone(f.name)}</div><div class="main"><b>${esc(f.name)}</b><small class="muted"><span class="spin"></span> lecture…</small></div>`;
+    res.appendChild(item);
+    try{
+      const r=await lireFichier(f);
+      let detail='';
+      if(r.type==='tableur'){
+        const dpgf=detecteDPGF(r.feuilles);
+        const nl=r.feuilles.reduce((s,x)=>s+x.rows.length,0);
+        detail=`Excel lu · ${r.feuilles.length} feuille(s) · ${nl} lignes`+(dpgf?` · <b style="color:var(--go)">DPGF détectée (${dpgf.lignes.length} postes)</b>`:'');
+        item.querySelector('.main').innerHTML=`<b>${esc(f.name)}</b><small class="muted">${detail}</small>`;
+        const btns=document.createElement('div');btns.style.marginTop='6px';
+        if(dpgf){const b=document.createElement('button');b.className='btn sm';b.textContent='→ Chiffrer cette DPGF';b.onclick=()=>chiffrerDPGF(f.name,dpgf);btns.appendChild(b);}
+        const b2=document.createElement('button');b2.className='btn sec sm';b2.textContent='Voir le contenu';b2.style.marginLeft='6px';b2.onclick=()=>voirTableur(f.name,r.feuilles);btns.appendChild(b2);
+        item.appendChild(btns);
+      }else if(r.type==='texte'){
+        const n=r.texte.length;
+        detail=(r.ext==='pdf'?`PDF lu · ${r.lus}/${r.pages} pages`:r.ext.toUpperCase()+' lu')+` · ${n} caractères`;
+        item.querySelector('.main').innerHTML=`<b>${esc(f.name)}</b><small class="muted">${detail}</small>`;
+        const b=document.createElement('button');b.className='btn sec sm';b.style.marginTop='6px';b.textContent='Voir le texte';b.onclick=()=>voirTexte(f.name,r.texte);item.appendChild(b);
+      }
+    }catch(err){item.querySelector('.main').innerHTML=`<b>${esc(f.name)}</b><small class="p-nogo">${esc(err.message)}</small>`;}
+  }
+}
+function icone(nom){const e=(nom.split('.').pop()||'').toLowerCase();return e==='pdf'?'📕':/xls/.test(e)?'📗':e==='docx'?'📘':'📄';}
+
+function voirTexte(nom,txt){openDlg(nom,`<pre style="white-space:pre-wrap;font-size:12px;color:#cdd8e6;max-height:60vh;overflow:auto;margin:0">${esc(txt.slice(0,20000))}</pre>${txt.length>20000?'<p class="muted">(aperçu des 20 000 premiers caractères)</p>':''}`,[{t:'Fermer',cls:'sec',fn:closeDlg}]);}
+function voirTableur(nom,feuilles){
+  const f=feuilles[0];
+  const rows=f.rows.slice(0,60).map(r=>`<tr>${r.slice(0,12).map(c=>`<td>${esc(String(c).slice(0,40))}</td>`).join('')}</tr>`).join('');
+  openDlg(nom,`<div class="muted" style="margin-bottom:6px">Feuille « ${esc(f.nom)} » (aperçu)</div><div class="scrollx"><table class="t"><tbody>${rows}</tbody></table></div>`,[{t:'Fermer',cls:'sec',fn:closeDlg}]);
+}
+function chiffrerDPGF(nom,dpgf){
+  // crée un AO + un devis à partir de la DPGF
+  const d={id:uid(),num:'DPGF',date:today(),statut:'Brouillon',tva:DB.ent.tva,remise:0,acompte:30,validite:30,
+    lignes:dpgf.lignes.map(l=>({id:uid(),des:l.des,unite:l.unite||'u',qte:l.qte||1,moH:0,mat:0,matl:0,fg:'',marge:'',tva:''}))};
+  const ao={id:uid(),nom:nom.replace(/\.[^.]+$/,''),moa:'',montant:0,charge:0,indice:50,decision:'',devis:d,lots:''};
+  DB.ao.unshift(ao);save();
+  toast(dpgf.lignes.length+' postes importés');ouvrirAO(ao.id);
+}
+
+function nouvelAO(){
+  const ao={id:uid(),nom:'',moa:'',montant:0,charge:0,indice:50,decision:'',lots:'',devis:null};
+  editAO(ao,true);
+}
+function ouvrirAO(id){const a=DB.ao.find(x=>x.id===id);if(a)editAO(a,false);}
+function editAO(a,isNew){
+  const seuil=num(DB.ent.seuilCharge||80);
+  openDlg(isNew?'Nouvel appel d\'offres':esc(a.nom||'AO'),`
+    <label class="f">Objet de la consultation</label><input class="i" id="a-nom" value="${esc(a.nom||'')}">
+    <div class="grid2"><div><label class="f">Maître d'ouvrage</label><input class="i" id="a-moa" value="${esc(a.moa||'')}"></div>
+    <div><label class="f">Montant prévisionnel (€)</label><input class="i" type="number" id="a-mt" value="${a.montant||0}"></div></div>
+    <div class="card" style="margin-top:12px;background:#0c1526"><h3>Aide à la décision GO / NO-GO</h3>
+      <div class="grid2"><div><label class="f">Plan de charge (% occupé)</label><input class="i" type="number" id="a-ch" value="${a.charge||0}"></div>
+      <div><label class="f">Indice dossier (0-100)</label><input class="i" type="number" id="a-ind" value="${a.indice||50}"></div></div>
+      <div class="note" id="a-reco" style="margin-top:10px"></div>
+      <div class="wrap" style="margin-top:10px"><button class="btn sm" id="a-go" style="background:var(--go);color:#07130c">✓ GO</button>
+      <button class="btn sm" id="a-no" style="background:#3a1c1c;color:var(--nogo)">✕ NO-GO</button>
+      <span id="a-dec" class="pill">${a.decision||'à décider'}</span></div>
+    </div>
+    ${a.devis?`<div class="note" style="margin-top:12px">📄 DPGF chargée : ${(a.devis.lignes||[]).length} postes · total actuel <b>${eur0(devTTC(a.devis))}</b> TTC</div>
+     <button class="btn block sec" id="a-dpgf" style="margin-top:8px">Ouvrir le chiffrage de la DPGF</button>`:''}`,
+  [ isNew?null:{t:'Supprimer',cls:'bad',fn:()=>{if(confirm('Supprimer ?')){DB.ao=DB.ao.filter(x=>x.id!==a.id);save();closeDlg();render();}}},
+    {t:'Enregistrer',cls:'',fn:()=>{a.nom=$('#a-nom').value;a.moa=$('#a-moa').value;a.montant=num($('#a-mt').value);a.charge=num($('#a-ch').value);a.indice=num($('#a-ind').value);if(isNew)DB.ao.unshift(a);save();closeDlg();render();}} ]);
+  const reco=()=>{const ch=num($('#a-ch').value),ind=num($('#a-ind').value),mt=num($('#a-mt').value);let ok=true,msg;
+    if(ch>=seuil){ok=false;msg=`Plan de charge élevé (${ch}% ≥ seuil ${seuil}%). Prudence.`;}
+    else if(ind<40){ok=false;msg=`Indice dossier faible (${ind}/100) : pièces à vérifier.`;}
+    else msg=`Feu vert conseillé : charge ${ch}% (< ${seuil}%), dossier ${ind}/100. Montant ${eur0(mt)}.`;
+    const el=$('#a-reco');el.innerHTML=(ok?'✅ ':'⚠️ ')+msg;el.style.color=ok?'var(--go)':'var(--rev)';};
+  ['a-ch','a-ind','a-mt'].forEach(id=>$('#'+id)&&$('#'+id).addEventListener('input',reco));reco();
+  $('#a-go')&&($('#a-go').onclick=()=>{a.decision='GO';$('#a-dec').textContent='GO';});
+  $('#a-no')&&($('#a-no').onclick=()=>{a.decision='NO-GO';$('#a-dec').textContent='NO-GO';});
+  $('#a-dpgf')&&($('#a-dpgf').onclick=()=>{closeDlg();editDevisObj(a.devis,()=>{save();},'DPGF — '+(a.nom||''));});
+}
+
+/* ================= DEVIS (Bronze) ================= */
+function rDevis(v){
+  $('#fab').classList.remove('hide');$('#fab').onclick=()=>choixAffaireDevis();
+  const dv=DB.affaires.flatMap(a=>(a.devis||[]).map(d=>({...d,_a:a})));
+  v.innerHTML=`<div class="eb">Palier Bronze</div><h1>Devis</h1>
+   ${dv.length?`<div class="list">${dv.map(d=>`<div class="fileItem" data-d="${d.id}" data-a="${d._a.id}">
+     <div class="ic">📄</div><div class="main"><b>${esc(d.num||'Devis')}</b>
+     <small class="muted">${esc(d._a.nom||'')} · ${frd(d.date)} · ${statutPill(d.statut)}</small></div>
+     <div class="tot">${eur0(devTTC(d))}</div></div>`).join('')}</div>`
+   :'<p class="muted">Aucun devis. Touche + pour en créer un.</p>'}`;
+  $$('[data-d]',v).forEach(el=>el.onclick=()=>{const a=DB.affaires.find(x=>x.id===el.dataset.a);const d=a.devis.find(x=>x.id===el.dataset.d);editDevisAffaire(a,d);});
+}
+function statutPill(s){s=s||'Brouillon';const m={'Brouillon':'p-i','Envoyé':'p-rev','Accepté':'p-go','Refusé':'p-nogo'};return `<span class="pill ${m[s]}">${s}</span>`;}
+function choixAffaireDevis(){
+  if(!DB.affaires.length){nouvelleAffaire(a=>{nouveauDevis(a);});return;}
+  openDlg('Nouveau devis — pour quelle affaire ?',DB.affaires.map(a=>`<button class="btn block sec" data-a="${a.id}" style="margin-bottom:8px;justify-content:flex-start">${esc(a.nom||'Sans nom')}</button>`).join('')+'<button class="btn block" id="na">+ Nouvelle affaire</button>',[{t:'Fermer',cls:'sec',fn:closeDlg}]);
+  $$('[data-a]').forEach(b=>b.onclick=()=>{closeDlg();nouveauDevis(DB.affaires.find(x=>x.id===b.dataset.a));});
+  $('#na').onclick=()=>{closeDlg();nouvelleAffaire(a=>nouveauDevis(a));};
+}
+function nouveauDevis(a){
+  const n=DB.affaires.flatMap(x=>x.devis||[]).length+1;
+  const d={id:uid(),num:'DEV-'+new Date().getFullYear()+'-'+String(n).padStart(3,'0'),date:today(),statut:'Brouillon',tva:DB.ent.tva,remise:0,acompte:30,validite:30,cacherPU:false,cacherQ:false,lignes:[]};
+  a.devis=a.devis||[];a.devis.unshift(d);save();editDevisAffaire(a,d);
+}
+function editDevisAffaire(a,d){editDevisObj(d,()=>save(),d.num,a);}
+
+function editDevisObj(d,onSave,titre,affaire){
+  function body(){
+    const ht=devHT(d),tva=devTVA(d),ttc=devTTC(d),ds=devDS(d);
+    const rows=(d.lignes||[]).length?`<div class="scrollx"><table class="t"><thead><tr><th>Désignation</th><th class="n">Qté</th><th class="n">PU HT</th><th class="n">Total</th><th></th></tr></thead><tbody>
+      ${d.lignes.map((l,i)=>`<tr><td><b>${esc(l.des)}</b><br><small class="muted">${esc(l.unite)} · DS ${eur(dsL(l))} · ${num(l.moH)||0}h</small></td>
+      <td class="n">${nf0.format(num(l.qte))}</td><td class="n">${eur(pvL(l))}</td><td class="n tot">${eur(totL(l))}</td>
+      <td class="n"><button class="btn sec sm" data-edl="${i}">✎</button></td></tr>`).join('')}</tbody></table></div>`
+      :'<p class="muted">Aucun poste.</p>';
+    return `<div class="grid2"><div><label class="f">N°</label><input class="i" id="d-num" value="${esc(d.num||'')}"></div>
+      <div><label class="f">Statut</label><select class="i" id="d-stat">${['Brouillon','Envoyé','Accepté','Refusé'].map(s=>`<option ${d.statut===s?'selected':''}>${s}</option>`).join('')}</select></div></div>
+      <div class="card" style="margin-top:10px;background:#0c1526"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Postes</h3><button class="btn sm" id="d-add">+ Poste</button></div><div style="margin-top:8px">${rows}</div></div>
+      <div class="decision" style="text-align:left"><div class="row" style="justify-content:space-between"><span>Déboursé sec</span><b>${eur(ds)}</b></div>
+      <div class="row" style="justify-content:space-between"><span>Marge</span><b style="color:var(--go)">${eur(ht-ds)} (${ds>0?Math.round((ht-ds)/ds*100):0}%)</b></div>
+      <div class="row" style="justify-content:space-between"><span>Total HT</span><b>${eur(ht)}</b></div>
+      <div class="row" style="justify-content:space-between"><span>TVA</span><b>${eur(tva)}</b></div>
+      <div class="row" style="justify-content:space-between;font-size:18px"><b>Total TTC</b><b style="color:var(--c)">${eur(ttc)}</b></div></div>`;
+  }
+  function wire(){
+    $('#d-add').onclick=()=>{pull();editLigne(d,null,redraw);};
+    $$('[data-edl]').forEach(b=>b.onclick=()=>{pull();editLigne(d,+b.dataset.edl,redraw);});
+  }
+  function pull(){d.num=$('#d-num').value;d.statut=$('#d-stat').value;}
+  function redraw(){$('.dlg-b').innerHTML=body();wire();}
+  openDlg(titre||'Devis',body(),[
+    {t:'📄 Imprimer',cls:'sec',fn:()=>{pull();onSave();imprimerDevis(d,affaire);}},
+    {t:'Enregistrer',cls:'',fn:()=>{pull();onSave();closeDlg();render();}}
+  ]);wire();
+}
+function editLigne(d,idx,cb){
+  const l=idx!=null?JSON.parse(JSON.stringify(d.lignes[idx])):{id:uid(),des:'',unite:'u',qte:1,moH:0,mat:0,matl:0,fg:'',marge:'',tva:''};
+  openDlg(idx!=null?'Modifier le poste':'Nouveau poste',`
+    <label class="f">Désignation</label><input class="i" id="l-des" value="${esc(l.des)}">
+    <div class="grid2"><div><label class="f">Unité</label><input class="i" id="l-u" value="${esc(l.unite)}"></div><div><label class="f">Quantité</label><input class="i" type="number" step="any" id="l-q" value="${l.qte}"></div></div>
+    <div class="note" style="margin:12px 0 4px">Déboursé sec (PILOTIS ajoute FG ${num(DB.ent.fg)}% + marge ${num(DB.ent.marge)}%)</div>
+    <div class="grid3"><div><label class="f">MO (h/u)</label><input class="i" type="number" step="any" id="l-mo" value="${l.moH}"></div>
+    <div><label class="f">Matériaux €/u</label><input class="i" type="number" step="any" id="l-m" value="${l.mat}"></div>
+    <div><label class="f">Matériel €/u</label><input class="i" type="number" step="any" id="l-ml" value="${l.matl}"></div></div>
+    <div class="card" style="background:#0c1526;margin-top:12px"><div class="row" style="justify-content:space-between"><span>DS unitaire</span><b id="l-ds"></b></div>
+    <div class="row" style="justify-content:space-between"><span>PV unitaire HT</span><b id="l-pv"></b></div>
+    <div class="row" style="justify-content:space-between;font-size:16px"><b>Total HT</b><b id="l-tot" style="color:var(--c)"></b></div></div>`,
+  [ idx!=null?{t:'Supprimer',cls:'bad',fn:()=>{d.lignes.splice(idx,1);cb();}}:null,
+    {t:'Valider',cls:'',fn:()=>{grab();if(!l.des.trim()){toast('Désignation obligatoire');return;}if(idx!=null)d.lignes[idx]=l;else d.lignes.push(l);cb();}} ]);
+  function grab(){l.des=$('#l-des').value;l.unite=$('#l-u').value;l.qte=num($('#l-q').value);l.moH=num($('#l-mo').value);l.mat=num($('#l-m').value);l.matl=num($('#l-ml').value);}
+  function upd(){grab();$('#l-ds').textContent=eur(dsL(l));$('#l-pv').textContent=eur(pvL(l));$('#l-tot').textContent=eur(totL(l));}
+  $$('#dlg input').forEach(i=>i.addEventListener('input',upd));upd();
+}
+function imprimerDevis(d,a){
+  const e=DB.ent;const w=window.open('','_blank');if(!w){toast('Autorise les pop-ups');return;}
+  const rows=(d.lignes||[]).map(l=>`<tr><td>${esc(l.des)}</td><td style="text-align:center">${esc(l.unite)}</td>${d.cacherQ?'':`<td style="text-align:right">${nf0.format(num(l.qte))}</td>`}${d.cacherPU?'':`<td style="text-align:right">${nf.format(pvL(l))}</td>`}<td style="text-align:right">${nf.format(totL(l))} €</td></tr>`).join('');
+  const ht=devHT(d),tva=devTVA(d),ttc=devTTC(d),ac=ttc*num(d.acompte)/100;
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(d.num)}</title><style>body{font:13px Arial;max-width:800px;margin:0 auto;padding:24px;color:#1d2433}h1{color:#0a0f1e}table{width:100%;border-collapse:collapse;margin-top:12px;font-size:12.5px}th,td{padding:8px 6px;border-bottom:1px solid #e2e6ee}th{background:#0a0f1e;color:#fff;text-align:left}button{background:#0a0f1e;color:#c9a24b;border:0;padding:10px 16px;border-radius:8px;font-weight:700;cursor:pointer}@media print{.np{display:none}}</style>
+  <div class="np" style="text-align:right"><button onclick="print()">🖨️ Imprimer / PDF</button></div>
+  <div style="display:flex;justify-content:space-between"><div><b style="font-size:20px;color:#0a0f1e">${esc(e.nom||'PILOTIS')}</b><br><small>${esc(e.adresse||'')} ${esc(e.cp||'')} ${esc(e.ville||'')}<br>${e.tel?'Tél. '+esc(e.tel):''} ${e.siret?'· SIRET '+esc(e.siret):''}</small></div>
+  <div style="text-align:right"><h1>DEVIS</h1>${esc(d.num)}<br>Le ${frd(d.date)}<br>Validité ${d.validite||30} j</div></div>
+  <p><b>Client :</b> ${esc(a?a.client||'':'')} — Chantier : ${esc(a?a.nom||'':'')}</p>
+  <table><thead><tr><th>Désignation</th><th style="text-align:center">U</th>${d.cacherQ?'':'<th style="text-align:right">Qté</th>'}${d.cacherPU?'':'<th style="text-align:right">PU HT</th>'}<th style="text-align:right">Total HT</th></tr></thead><tbody>${rows}</tbody></table>
+  <table style="max-width:320px;margin-left:auto"><tr><td>Total HT</td><td style="text-align:right">${nf.format(ht)} €</td></tr><tr><td>TVA</td><td style="text-align:right">${nf.format(tva)} €</td></tr><tr><td style="font-size:16px;font-weight:800;color:#0a0f1e">Total TTC</td><td style="text-align:right;font-size:16px;font-weight:800;color:#0a0f1e">${nf.format(ttc)} €</td></tr><tr><td>Acompte ${num(d.acompte)}%</td><td style="text-align:right">${nf.format(ac)} €</td></tr></table>
+  <p style="margin-top:30px;font-size:12px">Bon pour accord (date + signature) :<br><br>__________________</p>
+  <p style="font-size:10.5px;color:#888;border-top:1px solid #eee;padding-top:8px">${esc(e.mentions||'')}</p>
+  <p style="font-size:10.5px;color:#aaa;text-align:center">Conçu et développé par Saïd Oufqir</p>`);w.document.close();
+}
+
+/* ================= CHANTIERS (Silver) ================= */
+function rChantiers(v){
+  $('#fab').classList.remove('hide');$('#fab').onclick=()=>nouvelleAffaire();
+  v.innerHTML=`<div class="eb">Palier Silver</div><h1>Chantiers</h1>
+   ${DB.affaires.length?`<div class="list">${DB.affaires.map(a=>`<div class="fileItem" data-a="${a.id}">
+     <div class="ic">🏗️</div><div class="main"><b>${esc(a.nom||'Sans nom')}</b><small class="muted">${esc(a.client||'')} · ${(a.devis||[]).length} devis · ${a.avancement||0}%</small></div></div>`).join('')}</div>`
+   :'<p class="muted">Aucun chantier. Touche + pour en créer un.</p>'}`;
+  $$('[data-a]',v).forEach(el=>el.onclick=()=>ouvrirAffaire(el.dataset.a));
+}
+function nouvelleAffaire(cb){
+  const a={id:uid(),nom:'',client:'',adresse:'',cp:'',ville:'',tel:'',email:'',avancement:0,devis:[],pointages:[],notes:[]};
+  openDlg('Nouveau chantier',`<label class="f">Nom</label><input class="i" id="c-n" value="">
+   <div class="grid2"><div><label class="f">Client</label><input class="i" id="c-c"></div><div><label class="f">Ville</label><input class="i" id="c-v"></div></div>`,
+  [{t:'Créer',cls:'',fn:()=>{a.nom=$('#c-n').value||'Sans nom';a.client=$('#c-c').value;a.ville=$('#c-v').value;DB.affaires.unshift(a);save();closeDlg();if(cb)cb(a);else ouvrirAffaire(a.id);}}]);
+}
+function ouvrirAffaire(id){
+  const a=DB.affaires.find(x=>x.id===id);if(!a)return;
+  a.pointages=a.pointages||[];a.notes=a.notes||[];
+  const totH=a.pointages.reduce((s,p)=>s+num(p.h),0);
+  openDlg(a.nom||'Chantier',`
+    <div class="card" style="background:#0c1526"><b>${esc(a.client||'—')}</b> ${a.ville?'· '+esc(a.ville):''}
+      <div style="margin-top:10px"><label class="f">Avancement : <span id="avv">${a.avancement||0}</span>%</label>
+      <input type="range" min="0" max="100" value="${a.avancement||0}" id="av" style="width:100%"></div></div>
+    <div class="card" style="background:#0c1526"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Pointage (${totH} h)</h3></div>
+      <div class="grid3" style="margin-top:8px"><input class="i" type="date" id="p-d" value="${today()}"><input class="i" id="p-w" placeholder="Qui"><input class="i" type="number" id="p-h" value="7" placeholder="h"></div>
+      <button class="btn sm" id="p-add" style="margin-top:8px">+ Pointer</button>
+      <div style="margin-top:8px">${a.pointages.map(p=>`<div class="muted" style="font-size:13px">${frd(p.date)} · ${esc(p.who||'')} · ${num(p.h)}h</div>`).join('')||''}</div></div>
+    <div class="card" style="background:#0c1526"><h3>Journal</h3>
+      <textarea class="i" id="n-t" placeholder="Observation du jour…"></textarea><button class="btn sm" id="n-add" style="margin-top:8px">+ Note</button>
+      <div style="margin-top:8px">${a.notes.map(n=>`<div style="padding:6px 0;border-bottom:1px solid var(--l);font-size:13px"><b>${frd(n.date)}</b> ${esc(n.txt)}</div>`).join('')||'<span class="muted">Aucune note</span>'}</div></div>`,
+  [ {t:'Supprimer',cls:'bad',fn:()=>{if(confirm('Supprimer ce chantier ?')){DB.affaires=DB.affaires.filter(x=>x.id!==id);save();closeDlg();render();}}},
+    {t:'Fermer',cls:'',fn:()=>{closeDlg();render();}} ]);
+  $('#av').oninput=e=>{$('#avv').textContent=e.target.value;a.avancement=+e.target.value;save();};
+  $('#p-add').onclick=()=>{a.pointages.unshift({date:$('#p-d').value,who:$('#p-w').value,h:num($('#p-h').value)});save();ouvrirAffaire(id);};
+  $('#n-add').onclick=()=>{if($('#n-t').value.trim()){a.notes.unshift({date:today(),txt:$('#n-t').value});save();ouvrirAffaire(id);}};
+}
+
+/* ================= RÉGLAGES ================= */
+function rEnt(v){
+  const e=DB.ent;
+  v.innerHTML=`<div class="eb">Réglages</div><h1>Mon entreprise</h1>
+   <div class="card"><h3>Identité (devis & factures)</h3>
+     <label class="f">Nom</label><input class="i" id="e-nom" value="${esc(e.nom)}">
+     <div class="grid2"><div><label class="f">SIRET</label><input class="i" id="e-siret" value="${esc(e.siret)}"></div><div><label class="f">Téléphone</label><input class="i" id="e-tel" value="${esc(e.tel)}"></div></div>
+     <label class="f">Adresse</label><input class="i" id="e-adr" value="${esc(e.adresse)}">
+     <div class="grid2"><div><label class="f">CP</label><input class="i" id="e-cp" value="${esc(e.cp)}"></div><div><label class="f">Ville</label><input class="i" id="e-ville" value="${esc(e.ville)}"></div></div>
+     <label class="f">Mentions légales</label><textarea class="i" id="e-ment">${esc(e.mentions)}</textarea></div>
+   <div class="card"><h3>Paramètres de chiffrage</h3>
+     <div class="grid2"><div><label class="f">Coût horaire MO (€)</label><input class="i" type="number" id="e-ch" value="${e.coutH}"></div>
+     <div><label class="f">Frais généraux (%)</label><input class="i" type="number" id="e-fg" value="${e.fg}"></div>
+     <div><label class="f">Marge (%)</label><input class="i" type="number" id="e-mg" value="${e.marge}"></div>
+     <div><label class="f">TVA (%)</label><input class="i" type="number" id="e-tva" value="${e.tva}"></div>
+     <div><label class="f">Seuil plan de charge AO (%)</label><input class="i" type="number" id="e-sc" value="${e.seuilCharge||80}"></div></div></div>
+   <button class="btn block" id="e-save">Enregistrer</button>
+   <div class="card" style="margin-top:12px"><h3>Sauvegarde & sécurité</h3>
+     <div class="wrap"><button class="btn sec sm" id="e-exp">⬇️ Exporter</button>
+     <label class="btn sec sm" style="display:inline-flex">⬆️ Importer<input type="file" id="e-imp" accept="application/json" hidden></label>
+     <button class="btn sec sm" id="e-pwd">🔒 Mot de passe</button></div></div>
+   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web · données sur cet appareil · Conçu et développé par Saïd Oufqir</p>`;
+  $('#e-save',v).onclick=()=>{Object.assign(e,{nom:$('#e-nom').value,siret:$('#e-siret').value,tel:$('#e-tel').value,adresse:$('#e-adr').value,cp:$('#e-cp').value,ville:$('#e-ville').value,mentions:$('#e-ment').value,coutH:num($('#e-ch').value),fg:num($('#e-fg').value),marge:num($('#e-mg').value),tva:num($('#e-tva').value),seuilCharge:num($('#e-sc').value)});save();toast('Enregistré');};
+  $('#e-exp',v).onclick=()=>{const b=new Blob([JSON.stringify(DB,null,2)],{type:'application/json'});const u=URL.createObjectURL(b);const x=document.createElement('a');x.href=u;x.download='pilotis_sauvegarde_'+today()+'.json';x.click();};
+  $('#e-imp',v).onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const o=JSON.parse(r.result);if(!o.ent)throw 0;if(confirm('Remplacer toutes les données ?')){DB=o;save();render();toast('Importé');}}catch(e){toast('Fichier invalide');}};r.readAsText(f);};
+  $('#e-pwd',v).onclick=()=>{openDlg('Identifiant & mot de passe',`<label class="f">Identifiant</label><input class="i" id="u-l" value="${esc(DB.user.login)}"><label class="f">Mot de passe</label><input class="i" id="u-p" value="${esc(DB.user.pwd)}">`,[{t:'Enregistrer',cls:'',fn:()=>{DB.user.login=$('#u-l').value||'admin';DB.user.pwd=$('#u-p').value||'pilotis';save();closeDlg();toast('Mis à jour');}}]);};
+}
+
+/* ---------- dialog & toast ---------- */
+function openDlg(title,body,actions){const d=$('#dlg');const acts=(actions||[]).filter(Boolean);
+  d.innerHTML=`<div class="dlg-h"><h3>${esc(title)}</h3><button class="btn sec sm" id="dx">Fermer</button></div><div class="dlg-b">${body}</div><div class="dlg-f">${acts.map((a,i)=>`<button class="btn ${a.cls||''}" data-k="${i}">${esc(a.t)}</button>`).join('')}</div>`;
+  $('#dx',d).onclick=closeDlg;$$('[data-k]',d).forEach(b=>b.onclick=()=>acts[+b.dataset.k].fn());
+  if(!d.open)d.showModal();}
+function closeDlg(){const d=$('#dlg');if(d.open)d.close();}
+function toast(m){const t=document.createElement('div');t.textContent=m;t.style.cssText='position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:#c9a24b;color:#1a1205;padding:10px 18px;border-radius:10px;z-index:3000;font-weight:800;box-shadow:0 6px 20px rgba(0,0,0,.4)';document.body.appendChild(t);setTimeout(()=>t.remove(),1800);}
+
+/* ---------- PWA : service worker + install ---------- */
+if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}
+let deferredPrompt=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;const b=$('#install');if(b){b.style.display='';b.onclick=async()=>{b.style.display='none';deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;};}});
+</script>
+</body>
+</html>
