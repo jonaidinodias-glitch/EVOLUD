@@ -1,0 +1,31 @@
+Évolud v6.92 – fait par Saïd (17/12/2026) – base : v6.91 (GitHub)
+
+OBJET : nouvel écran 🎯 SCÉNARIOS RÉELS (module autonome scenreel.js, non chiffré, lecture seule)
+ - Bouton rond « 🎯 » à GAUCHE (au-dessus du bouton 📊 Réalisé).
+ - Reclasse chaque logement dans le bon scénario (grille officielle des 14) d'après les travaux
+   réellement commandés (lignes du bon de commande Gamma), et le compare au scénario commandé (g.sc).
+ - Affiche : nb de logements, travaux HT, « scénario conforme » (exact / total), « à réaffecter »
+   (commandé ≠ réel), la répartition par scénario réel, et la liste filtrable
+   (tous / à réaffecter / combinaisons atypiques) avec recherche UG.
+ - Carte « Travaux par entreprise » : montants et logements par BBNE / GDS / ISOWECK, avec FILTRE
+   (touche une entreprise → la liste ne montre que ses travaux). Attribution exacte d'après le
+   co-traitant du bon de commande (import), sinon d'après le type de prestation (VMC→GDS, soufflage→ISOWECK).
+ - Bouton « Excel » : Evolud_Scenarios_reels_AAAA-MM-JJ.csv (UG, cité, HT, HT BBNE/GDS/ISOWECK,
+   scénario commandé, scénario réel, correspondance, à réaffecter, composants).
+ - Bouton 📥 : import du fichier « Détail BdC » (.csv) si les données Gamma ne sont pas sur l'appareil.
+ Détection par composant : Iso Rampants, Iso Combles, Install/Rempl VMC, Menuiseries, Portes Ext, ITI.
+
+FICHIERS À METTRE SUR GITHUB :
+ - scenreel.js  (nouveau)
+ - index.html   (ajout de <script src="scenreel.js"></script> à la fin, après realise.js)
+ - sw.js        (cache evolud-v692, scenreel.js ajouté)
+
+TESTÉ : syntaxe ; classification lancée sur les 429 logements du fichier « Détail BdC valides »
+        → 236 conformes (55 %), Sc 3 = 211, Sc 1 = 162 ; répartition par entreprise exacte
+        (BBNE 2 709 246 €, GDS 406 732 €, ISOWECK 203 846 €), mêmes chiffres que l'analyse Excel.
+PAS TESTÉ : avec les données Gamma en direct dans l'appli (code chiffré, je lis via scen.js ;
+        si l'écran dit « Aucune donnée Gamma trouvée », utiliser 📥 avec le .csv Détail BdC) ;
+        la distinction scénario 13 / 14 (ITI 1 ou 2 murs) est mise par défaut sur 13.
+EN CAS DE PROBLÈME : remettre sw.js et index.html de la version précédente (scenreel.js seul ne gêne rien).
+
+Conçu et développé par Saïd OUFQIR.
