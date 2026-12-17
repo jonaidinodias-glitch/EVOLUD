@@ -1,0 +1,46 @@
+Évolud v6.96 – fait par Saïd (17/12/2026) – base : v6.95 (GitHub du 17/12/2026)
+
+OBJET : nouvel écran 🤝 HEURES D'INSERTION (module autonome heures.js, non chiffré)
+ - Bouton rond vert « 🤝 » à GAUCHE (au-dessus du 🎯 Scénarios réels). Lien direct : evolud-chantier.fr/#/insertion
+ - 5 onglets :
+   📈 Tableau de bord : heures réalisées / objectif, %, reste, objectif à date (prorata du temps entre début et fin),
+      avance / retard, rythme nécessaire par mois, projection de fin au rythme actuel, heures validées facilitateur,
+      pénalité estimée (si €/h renseigné) ; tableau par entreprise (objectif, réalisé, à date, écart, reste, personnes) ;
+      mois par mois par entreprise avec cumul ; heures par personne.
+   ⏱️ Saisie : saisie rapide de la SEMAINE (toutes les personnes actives d'un coup, ré-enregistrer = remplace, pas de doublon),
+      ou une ligne (date, personne, entreprise, heures, statut, UG/note) ; historique filtrable, statut déclarée ↔ validée, suppression.
+   👷 Personnes : nom ou initiales, entreprise, structure (ETTI, GEIQ, EI, ACI, embauche directe), contrat, public prioritaire,
+      entrée / sortie, éligibilité validée par le facilitateur.
+   🏢 Entreprises : BBNE (mandataire), GDS et ISOWECK (co-traitants) déjà créés + ajout des sous-traitants ; objectif d'heures par entreprise.
+   ⚙️ Paramètres : objectif total du marché, dates de début / fin, pénalité €/h ; 🔄 Synchro équipe ; Excel (.csv) ;
+      import .csv d'heures (Date ; Personne ; Entreprise ; Heures ; Statut ; Note) ; sauvegarde / restauration .json ; vider l'appareil.
+ - 🔄 SYNCHRO ÉQUIPE par le serveur Évolud (nouvelle action « insertion », onglet « Insertion » du Google Sheet) :
+   adresse, clé et code appareil repris TOUT SEULS d'Évolud (même méthode que l'appli ERBM), synchro à l'ouverture,
+   2 s après chaque saisie et bouton 🔄 ; le plus récent gagne ; une suppression disparaît chez tout le monde.
+   « Vider cet appareil » n'efface QUE l'appareil (rien sur le serveur).
+
+FICHIERS À METTRE SUR GITHUB :
+ - heures.js   (nouveau)
+ - index.html  (ajout de <script src="heures.js"></script> à la fin, après scenreel.js)
+ - sw.js       (cache evolud-v696, heures.js ajouté)
+
+SERVEUR À METTRE À JOUR (Code.gs v5.7, fichier Code_v5.7.gs – à ne PAS mettre sur GitHub : il contient les clés) :
+ Seulement 2 lignes ajoutées à la v5.6 (rien d'autre ne change) :
+  1) dans « const COLS = { », avant la ligne « logements: [['statut appli' … » : la ligne « insertion: [ … ],   // v5.7 »
+  2) dans doPost, avant « if (b.action === 'acces') » :
+     if (b.action === 'insertion') return out(sync(b, ['insertion']));
+ Apps Script > coller > 💾 > Déployer > Gérer les déploiements > ✏️ > Nouvelle version > Déployer (l'URL /exec ne change pas).
+ Si le Code.gs en ligne est plus récent que la v5.6 : ne pas coller tout le fichier, ajouter seulement ces 2 lignes.
+ Tant que le serveur n'est pas à jour : l'écran marche sur chaque appareil et affiche « serveur à mettre à jour (Code.gs v5.7) ».
+
+TESTÉ : syntaxe ; synchro avec le VRAI Code_v5.7.gs exécuté sur un faux Google Sheet : 2 appareils (Saïd / Alexandre),
+        saisie sur l'un → reçue sur l'autre (55 h), suppression + ajout sur le 2e → 27 h des deux côtés, onglet « Insertion »
+        lisible (type, date, personne, entreprise, heures, statut, supprimé), appareil inconnu refusé (« donnez le code ») ; Chrome automatisé écran iPhone sur une page d'essai : paramètres, 4 entreprises, personnes, saisie semaine
+        + remplacement de la semaine, ligne unitaire, import .csv (doublon et ligne illisible ignorés, personne et
+        sous-traitant créés), calculs vérifiés à la main (289,5 h ; BBNE 182,5 h ; GDS 37 h), export Excel, sauvegarde .json,
+        données conservées après rechargement, ouverture par #/insertion, 0 erreur.
+PAS TESTÉ : dans le vrai Évolud (appli chiffrée) → position du bouton, détection automatique de l'adresse / clé
+        (si « Serveur Évolud non trouvé » : Paramètres → Synchro équipe → Régler à la main) ; vrai Google Apps Script.
+EN CAS DE PROBLÈME : remettre index.html et sw.js de la v6.95 (heures.js seul ne gêne rien).
+
+Conçu et développé par Saïd OUFQIR.
