@@ -1,3 +1,4 @@
+/* v6.92 (fait par Saïd) : téléchargement Gamma plus rapide – 6 pages en parallèle au lieu de 3-4 (limite navigateur), réversible */
 /* v6.88 (fait par Saïd) : envoi vers Évolud – délai maxi 90 s par paquet (plus de blocage « 32 / 78 »), nouvel essai affiché, écran maintenu allumé */
 /* v6.76 (fait par Saïd) : enregistrement sûr dans la mémoire du navigateur – si elle est pleine, on vide d'abord ce qui se reconstruit (traces, ancien cache des bons) au lieu de tout perdre */
 /* v6.82 (fait par Saïd) : les GROSSES mémoires (bons de commande, dossiers / locataires, réserves, photo des nouveautés) sont rangées dans IndexedDB
@@ -372,7 +373,7 @@ function run(complet) {
     ids.forEach(function (ug) { if (cache[ug] && todo.indexOf(ug) < 0 && cache[ug].bdc) L[ug].bdc = cache[ug].bdc; });
     stats.cache = ids.length - todo.length;
     msg('3/4 – Bons de commande : ' + todo.length + ' à lire' + (stats.cache ? ' (' + stats.cache + ' déjà connus)' : '') + '…', 22);
-    return pool(todo, 4, function (ug) { return readVTE(L[ug].id); }, function (d, n) { msg('3/4 – Bons de commande : <b>' + d + ' / ' + n + '</b>' + (stats.cache ? ' · ' + stats.cache + ' déjà connus' : ''), 22 + 58 * d / n); })
+    return pool(todo, 6, function (ug) { return readVTE(L[ug].id); }, function (d, n) { msg('3/4 – Bons de commande : <b>' + d + ' / ' + n + '</b>' + (stats.cache ? ' · ' + stats.cache + ' déjà connus' : ''), 22 + 58 * d / n); })
       .then(function (B) { Object.keys(B).forEach(function (ug) { cache[ug] = { sig: sig(L[ug]), bdc: B[ug] || null, at: Date.now() }; }); SAVE(KC, JSON.stringify(cache));
         // v6.18.1 : on complète UNIQUEMENT les bons qui n'ont pas encore leurs codes (page « bon de commande »), une seule fois par logement – rien d'autre n'est relu
         var need = ids.filter(function (ug) { var c = cache[ug], b = c && c.bdc; return b && !b.cx && (b.l || []).length && !(b.l || []).some(function (r) { return r.length > 5; }); });
@@ -380,7 +381,7 @@ function run(complet) {
         var needD = [];   // v6.65 : la page du bon n'a pas de date (vérifié le 09/12) → la date vient de l'étape 6 du dossier, plus de relecture des bons
         need = need.concat(needD);
         if (!need.length) return B;
-        return pool(need, 3, function (ug) { return readBDC(L[ug].id, null).then(function (M) { var b = cache[ug].bdc; b.cx = 1; b.dx = 1; if (M) mergeBDC(b, M); return b; }); }, function (d, n) { msg('3/4 – Codes, TVA et dates des bons de commande : <b>' + d + ' / ' + n + '</b>', 22 + 58 * d / n); })
+        return pool(need, 6, function (ug) { return readBDC(L[ug].id, null).then(function (M) { var b = cache[ug].bdc; b.cx = 1; b.dx = 1; if (M) mergeBDC(b, M); return b; }); }, function (d, n) { msg('3/4 – Codes, TVA et dates des bons de commande : <b>' + d + ' / ' + n + '</b>', 22 + 58 * d / n); })
           .then(function (E) { Object.keys(E).forEach(function (ug) { if (E[ug]) { cache[ug].bdc = E[ug]; L[ug].bdc = E[ug]; } }); SAVE(KC, JSON.stringify(cache)); return B; }); });
   }).then(function (B) {
     Object.keys(B).forEach(function (ug) { if (B[ug]) L[ug].bdc = B[ug]; });
@@ -404,7 +405,7 @@ function run(complet) {
       stats.nomRelire = nb; stats.sansFiche = nl; } catch (e) { } };
     bilanNoms();
     if (!todoL.length) return B;
-    return pool(todoL, 3, function (ug) { return readDossier(L[ug].id); }, function (d, n) { msg('3/4 – Locataires (page Dossier) : <b>' + d + ' / ' + n + '</b>', 76 + 6 * d / n); })
+    return pool(todoL, 6, function (ug) { return readDossier(L[ug].id); }, function (d, n) { msg('3/4 – Locataires (page Dossier) : <b>' + d + ' / ' + n + '</b>', 76 + 6 * d / n); })
       .then(function (R) { Object.keys(R).forEach(function (ug) { var old = lc[ug] && lc[ug].v; lc[ug] = { v: R[ug] || old || null, at: Date.now() };   /* v6.82 : une lecture ratée n'efface plus ce qu'on avait déjà */ if (R[ug]) { L[ug].loc = R[ug].slice(0, 3); if (R[ug][3]) L[ug].dos = R[ug][3]; } }); SAVE(KL, JSON.stringify(lc)); stats.loc = Object.keys(L).filter(function (u) { return L[u].loc; }).length; stats.nom = Object.keys(L).filter(function (u) { return L[u].loc && L[u].loc[0]; }).length; bilanNoms(); return B; });
   }).then(function (B) {
     // v5.28 : réserves MOE des logements passés en VTS (relues si VTS récente, réserve encore ouverte ou contrôle tournant)
@@ -419,7 +420,7 @@ function run(complet) {
     var needRec = candR.filter(function (ug) { return recOk(L[ug]) && !vtsD(L[ug]) && !(rc[ug] && rc[ug].rec); });
     var setRec = function (ug, d) { if (!d) return; var o = L[ug]; o.vts = (o.vts || []).concat([d]); if (!o.vtsRdv || o.vtsRdv.slice(0, 10) < d) o.vtsRdv = d + 'T00:00'; stats.vts++; };
     candR.forEach(function (ug) { if (recOk(L[ug]) && !vtsD(L[ug]) && rc[ug] && rc[ug].rec) setRec(ug, rc[ug].rec); });
-    var recP = !needRec.length ? Promise.resolve({}) : pool(needRec, 3, function (ug) {
+    var recP = !needRec.length ? Promise.resolve({}) : pool(needRec, 6, function (ug) {
       return getDoc(BASE + '?module=dossier&id_ug=' + L[ug].id).then(function (doc) { var m = txt(doc.body).match(/R[ée]ception\s+effectu[ée]e\s+le\s+(\d{2})\/(\d{2})\/(\d{4})/i); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; }).catch(function () { return ''; });
     }, function (d, n) { msg('3/4 – VTS faites dans Gamma : <b>' + d + ' / ' + n + '</b>', 74); });
     return recP.then(function (RD) {
@@ -431,7 +432,7 @@ function run(complet) {
     oldR.sort(function (a, b) { return (rc[a].at || 0) - (rc[b].at || 0); }); /* v6.66 : plus de relecture « de contrôle » des réserves déjà lues (seules les réserves encore ouvertes sont suivies) */
     candR.forEach(function (ug) { if (rc[ug] && rc[ug].r && todoR.indexOf(ug) < 0) { L[ug].res = rc[ug].r || []; L[ug].resVts = rc[ug].vts; } });
     if (!todoR.length) { SAVE(KR, JSON.stringify(rc)); return B; }
-    return pool(todoR, 3, function (ug) { return readReserves(L[ug].id); }, function (d, n) { msg('3/4 – Réserves MOE (logements en VTS) : <b>' + d + ' / ' + n + '</b>', 76 + 6 * d / n); })
+    return pool(todoR, 6, function (ug) { return readReserves(L[ug].id); }, function (d, n) { msg('3/4 – Réserves MOE (logements en VTS) : <b>' + d + ' / ' + n + '</b>', 76 + 6 * d / n); })
       .then(function (R) { Object.keys(R).forEach(function (ug) { if (!R[ug]) return; var v = vtsD(L[ug]) || (rc[ug] && rc[ug].vts) || TODAY; rc[ug] = Object.assign(rc[ug] || {}, { r: R[ug], vts: v, at: Date.now() }); L[ug].res = R[ug]; L[ug].resVts = v; });
         SAVE(KR, JSON.stringify(rc)); return B; });
     });
