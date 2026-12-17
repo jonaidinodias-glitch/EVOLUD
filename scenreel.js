@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   if (window.EvoludScenReel) return;
-  var VERSION = 'scenreel-1.0';
+  var VERSION = 'scenreel-1.1';
   var KEYI = 'evolud_scenreel_import_v1';
   var root = null, DATA = [], SRC = '';
 
@@ -76,15 +76,27 @@
       }); }); }, Promise.resolve()).then(function () { return acc; });
     }).catch(function () { return {}; });
   }
+  function vide(G) { return !G || typeof G !== 'object' || !Object.keys(G).length; }
+  function rechercher(src, max) { try { if (window.EvoludScen && window.EvoludScen._test && window.EvoludScen._test.search) return window.EvoludScen._test.search(src, max || 400000); } catch (e) { } return null; }
+  // 1) scanne les variables en mémoire de l'appli (méthode fiable de scen.js, marche même sans indexedDB.databases)
+  var NATIFS = null;
+  function chercheWindow() {
+    if (!NATIFS) { NATIFS = {}; try { var f = document.createElement('iframe'); f.style.display = 'none'; document.body.appendChild(f); Object.getOwnPropertyNames(f.contentWindow).forEach(function (k) { NATIFS[k] = 1; }); f.remove(); } catch (e) { } }
+    var obj = {}; Object.getOwnPropertyNames(window).forEach(function (k) { if (NATIFS[k] || /^(webkit|on)/.test(k) || k === 'EvoludScen' || k === 'EvoludScenReel' || k === 'EvoludTuto') return; try { var v = window[k]; if (v && typeof v === 'object') obj[k] = v; } catch (e) { } });
+    return rechercher(obj, 400000);
+  }
   function recupG() {
-    // réutilise le chercheur de scen.js s'il est présent
     var imp = null; try { imp = JSON.parse(localStorage.getItem(KEYI) || 'null'); } catch (e) { }
+    // 1) mémoire vive de l'appli (prioritaire, fiable sur iPhone)
+    var G = null; try { G = chercheWindow(); } catch (e) { }
+    if (!vide(G)) return Promise.resolve({ G: G, imp: imp });
+    // 2) IndexedDB + localStorage
     return depuisIDB().then(function (idb) {
       var r = depuisLocal(); for (var k in idb) r[k] = idb[k];
-      var G = null;
-      try { if (window.EvoludScen && window.EvoludScen._test && window.EvoludScen._test.search) G = window.EvoludScen._test.search(r, 600000); } catch (e) { }
-      if ((!G || !Object.keys(G).length)) { try { var gi = JSON.parse(localStorage.getItem('evolud_scen_gamma_import_v1') || 'null'); if (gi && gi.data) G = gi.data; } catch (e) { } }
-      return { G: G, imp: imp };
+      var G2 = rechercher(r, 600000);
+      // 3) import mémorisé par le module Scénarios
+      if (vide(G2)) { try { var gi = JSON.parse(localStorage.getItem('evolud_scen_gamma_import_v1') || 'null'); if (gi && gi.data) G2 = gi.data; } catch (e) { } }
+      return { G: G2, imp: imp };
     });
   }
   function construire(G) {
