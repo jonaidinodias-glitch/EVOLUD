@@ -157,7 +157,7 @@ function seed(){return{
   users:[{id:'u1',login:'admin',role:'admin',pwd:'pilotis'}],
   ent:{nom:'',siret:'',adresse:'',cp:'',ville:'',tel:'',email:'',coutH:40,fg:15,marge:5,tva:20,seuilCharge:80,
        mentions:'Règlement à 30 jours. Pénalités de retard : 3× le taux légal. Assurance décennale souscrite.'},
-  affaires:[], ao:[],
+  affaires:[], ao:[], biblio:defaultBiblio(),
   typo:defaultTypo(), diffus:{taskCols:[],logements:[],params:{start:'2026-07-08',cadence:5},durees:defaultDurees()}
 };}
 function defaultTypo(){return [
@@ -168,9 +168,20 @@ function defaultTypo(){return [
   {id:'diffus',nom:'Réhabilitation site diffus',fraisCh:3,fg:10,alea:6,marge:6,cadence:-15,note:'Prix par logement et par tâche, temps de trajet, accès'}
 ];}
 function defaultDurees(){return {'TRAPPE':0.5,'MEXT':1,'DETALONNAGE':0.5,'RAMPANT':1,'TOITURE PLATE':2,'GARDE CORPS':1.5,'DIAG':0.5,'APL':0.5,'SOUFFLAGE':1,'VMC':1};}
+function defaultBiblio(){return [
+ ['Gros œuvre','Béton de propreté','m³'],['Gros œuvre','Voile béton banché ep.18','m²'],['Gros œuvre','Dalle béton armé ep.20','m²'],['Gros œuvre','Maçonnerie bloc béton 20','m²'],
+ ['Plâtrerie','Doublage placo + laine (ITI)','m²'],['Plâtrerie','Cloison 72/48','m²'],['Plâtrerie','Faux plafond placo','m²'],
+ ['Menuiserie','Fenêtre PVC fourni/posé','u'],['Menuiserie','Porte intérieure','u'],['Menuiserie','Porte palière','u'],
+ ['Électricité','Point électrique','u'],['Électricité','Tableau électrique','u'],
+ ['Plomberie','Alimentation + évacuation point d\'eau','u'],['Plomberie','WC suspendu fourni/posé','u'],
+ ['CVC','VMC simple flux','u'],['CVC','Radiateur','u'],
+ ['Revêtements','Carrelage sol collé','m²'],['Revêtements','Faïence murale','m²'],['Revêtements','Peinture murs 2 couches','m²'],['Revêtements','Sol souple PVC','m²'],
+ ['Couverture','Étanchéité toiture terrasse','m²'],['Couverture','Couverture tuiles','m²']
+].map((x,i)=>({id:'b'+i,corps:x[0],des:x[1],unite:x[2],moH:0,mat:0,matl:0,niveau:'entreprise'}));}
 function ensureDB(r){
   if(!r.users){r.users = r.user&&r.user.login ? [{id:'u1',login:r.user.login,role:'admin',pwd:r.user.pwd}] : [{id:'u1',login:'admin',role:'admin',pwd:'pilotis'}];}
   delete r.user;
+  if(!r.biblio)r.biblio=defaultBiblio();
   if(!r.typo)r.typo=defaultTypo();if(!r.diffus)r.diffus={taskCols:[],logements:[],params:{start:'2026-07-08',cadence:5},durees:defaultDurees()};if(!r.diffus.durees)r.diffus.durees=defaultDurees();if(!r.reception)r.reception=[];return r;}
 function load(){try{const r=JSON.parse(localStorage.getItem(KEY));if(r&&r.ent)return ensureDB(r);}catch(e){}return ensureDB(seed());}
 let DB=load();
@@ -477,9 +488,11 @@ function editDevisObj(d,onSave,titre,affaire){
     {t:'Enregistrer',cls:'',fn:()=>{pull();onSave();closeDlg();render();}}
   ]);wire();
 }
-function editLigne(d,idx,cb){
+function editLigne(d,idx,cb,preset){
   const l=idx!=null?JSON.parse(JSON.stringify(d.lignes[idx])):{id:uid(),des:'',unite:'u',qte:1,moH:0,mat:0,matl:0,fg:'',marge:'',tva:''};
+  if(preset){l.des=preset.des;l.unite=preset.unite;l.moH=num(preset.moH);l.mat=num(preset.mat);l.matl=num(preset.matl);}
   openDlg(idx!=null?'Modifier le poste':'Nouveau poste',`
+    <button class="btn sec sm" id="l-bib" style="margin-bottom:10px">📚 Depuis la bibliothèque de prix</button>
     <label class="f">Désignation</label><input class="i" id="l-des" value="${esc(l.des)}">
     <div class="grid2"><div><label class="f">Unité</label><input class="i" id="l-u" value="${esc(l.unite)}"></div><div><label class="f">Quantité</label><input class="i" type="number" step="any" id="l-q" value="${l.qte}"></div></div>
     <div class="note" style="margin:12px 0 4px">Déboursé sec (PILOTIS ajoute FG ${num(DB.ent.fg)}% + marge ${num(DB.ent.marge)}%)</div>
@@ -494,6 +507,7 @@ function editLigne(d,idx,cb){
   function grab(){l.des=$('#l-des').value;l.unite=$('#l-u').value;l.qte=num($('#l-q').value);l.moH=num($('#l-mo').value);l.mat=num($('#l-m').value);l.matl=num($('#l-ml').value);}
   function upd(){grab();$('#l-ds').textContent=eur(dsL(l));$('#l-pv').textContent=eur(pvL(l));$('#l-tot').textContent=eur(totL(l));}
   $$('#dlg input').forEach(i=>i.addEventListener('input',upd));upd();
+  const bb=$('#l-bib');if(bb)bb.onclick=()=>{grab();openBiblioPicker(item=>editLigne(d,idx,cb,{des:item.des,unite:item.unite,moH:item.moH,mat:item.mat,matl:item.matl}));};
 }
 function imprimerDevis(d,a){
   const e=DB.ent;const w=window.open('','_blank');if(!w){toast('Autorise les pop-ups');return;}
@@ -584,7 +598,7 @@ function rEnt(v){
    <div class="card" style="margin-top:12px"><h3>💾 Sauvegarde</h3>
      <div class="wrap"><button class="btn sec sm" id="e-exp">⬇️ Exporter</button>
      <label class="btn sec sm" style="display:inline-flex">⬆️ Importer<input type="file" id="e-imp" accept="application/json" hidden></label></div></div>
-   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v2.2 · données sur cet appareil · Conçu et développé par Saïd Oufqir</p>`;
+   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v2.3 · données sur cet appareil · Conçu et développé par Saïd Oufqir</p>`;
   $('#e-save',v).onclick=()=>{Object.assign(e,{nom:$('#e-nom').value,siret:$('#e-siret').value,tel:$('#e-tel').value,adresse:$('#e-adr').value,cp:$('#e-cp').value,ville:$('#e-ville').value,mentions:$('#e-ment').value,coutH:num($('#e-ch').value),fg:num($('#e-fg').value),marge:num($('#e-mg').value),tva:num($('#e-tva').value),seuilCharge:num($('#e-sc').value)});save();toast('Enregistré');};
   $('#e-exp',v).onclick=()=>{const b=new Blob([JSON.stringify(DB,null,2)],{type:'application/json'});const u=URL.createObjectURL(b);const x=document.createElement('a');x.href=u;x.download='pilotis_sauvegarde_'+today()+'.json';x.click();};
   $('#e-imp',v).onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const o=JSON.parse(r.result);if(!o.ent)throw 0;if(confirm('Remplacer toutes les données ?')){DB=o;save();render();toast('Importé');}}catch(e){toast('Fichier invalide');}};r.readAsText(f);};
@@ -867,6 +881,9 @@ const EP={
 };
 const E_OUTILS=[
   ['paliers','🏅','Paliers & forfaits','Bronze · Silver · Gold : ce que contient chaque offre et où la trouver'],
+  ['biblio','📚','Bibliothèque de prix','Bordereau tous corps d\'état, 3 niveaux, inséré direct dans les devis'],
+  ['metre','📐','Métré depuis plan (DXF)','Importe un plan DXF : longueurs et surfaces par calque'],
+  ['dtu','📖','Encyclopédie DTU & termes','Référentiel DTU et vocabulaire technique (recherche)'],
   ['diffus','📍','Diffus — logement par logement','Import Excel, règles de comptage, calendrier semaine/semaine, export'],
   ['gonogo','🚦','Go / No-Go pondéré','Grille de critères pondérés → score & recommandation'],
   ['prix','💶','Étude de prix complète','Déboursé → frais chantier, FG, aléas, marge, assurances, sensibilité'],
@@ -890,7 +907,7 @@ function rEtudes(v){
     return;
   }
   const back=`<p><a href="#" id="e-back" class="muted no-print">← Pôle Études & pilotage</a></p>`;
-  ({paliers:rEtPaliers,diffus:rEtDiffus,gonogo:rEtGonogo,prix:rEtPrix,typo:rEtTypo,struct:rEtStruct,plan:rEtPlanning,achats:rEtAchats,qse:rEtQSE,juri:rEtJuri,transfert:rEtTransfert,bim:rEtBIM,reception:rEtReception}[ESUB])(v,back);
+  ({paliers:rEtPaliers,biblio:rEtBiblio,metre:rEtMetre,dtu:rEtDTU,diffus:rEtDiffus,gonogo:rEtGonogo,prix:rEtPrix,typo:rEtTypo,struct:rEtStruct,plan:rEtPlanning,achats:rEtAchats,qse:rEtQSE,juri:rEtJuri,transfert:rEtTransfert,bim:rEtBIM,reception:rEtReception}[ESUB])(v,back);
   const b=$('#e-back',v);if(b)b.onclick=e=>{e.preventDefault();ESUB='hub';render();};
 }
 const noteE=t=>`<p class="note" style="border-left:3px solid var(--c)">${t}</p>`;
@@ -955,6 +972,97 @@ function diffExport(){
     XLSX.writeFile(wb,'PILOTIS_diffus_'+today()+'.xlsx');
   });
 }
+/* ===== BIBLIOTHÈQUE DE PRIX (bordereau) ===== */
+function openBiblioPicker(onPick){
+  const list=()=>DB.biblio;
+  function body(f){const q=(f||'').toLowerCase();const items=list().filter(b=>!q||(b.des+' '+b.corps).toLowerCase().includes(q));
+    return `<input class="i" id="bp-q" placeholder="Rechercher un ouvrage…" value="${esc(f||'')}" style="margin-bottom:8px">
+     <div style="max-height:50vh;overflow:auto">${items.map(b=>`<div class="fileItem" data-bp="${b.id}"><div class="main"><b>${esc(b.des)}</b><small class="muted">${esc(b.corps)} · ${esc(b.unite)} · DS ${eur(num(b.moH)*num(DB.ent.coutH)+num(b.mat)+num(b.matl))}</small></div></div>`).join('')||'<p class="muted">Aucun ouvrage. Ajoute-les dans Études → Bibliothèque de prix.</p>'}</div>`;}
+  openDlg('Bibliothèque de prix',body(''),[{t:'Fermer',cls:'sec',fn:closeDlg}]);
+  function wire(){$('#bp-q').oninput=e=>{const d=$('#dlg');d.querySelector('.dlg-b').innerHTML=body(e.target.value);wire();$('#bp-q').focus();};
+    $$('[data-bp]').forEach(el=>el.onclick=()=>{const b=DB.biblio.find(x=>x.id===el.dataset.bp);closeDlg();onPick(b);});}
+  wire();
+}
+function rEtBiblio(v,back){
+  const b=DB.biblio,corps=[...new Set(b.map(x=>x.corps))];
+  v.innerHTML=`${back}<div class="eb">Chiffrage</div><h1>Bibliothèque de prix</h1>
+   ${noteE("Ton bordereau tous corps d'état. Renseigne le déboursé (MO, matériaux, matériel) ; il s'insère directement dans tes devis. <b>Les prix de départ sont à 0 : remplis-les avec tes prix</b> (ou ton BPU). Niveau : marché / entreprise / historique.")}
+   <div class="card no-print"><button class="btn block sec" id="b-add">+ Ajouter un ouvrage</button></div>
+   ${corps.map(c=>`<div class="card"><h3>${esc(c)}</h3><table class="t"><thead><tr><th>Ouvrage</th><th>Unité</th><th style="text-align:right">DS/u</th><th class="no-print"></th></tr></thead><tbody>
+     ${b.filter(x=>x.corps===c).map(x=>`<tr><td>${esc(x.des)} <span class="pill" style="font-size:10px">${esc(x.niveau||'')}</span></td><td>${esc(x.unite)}</td><td style="text-align:right">${eur(num(x.moH)*num(DB.ent.coutH)+num(x.mat)+num(x.matl))}</td><td class="no-print"><button class="btn sec sm" data-be="${x.id}">✎</button></td></tr>`).join('')}</tbody></table></div>`).join('')}`;
+  $('#b-add',v).onclick=()=>biblioEdit(null);
+  $$('[data-be]',v).forEach(bt=>bt.onclick=()=>biblioEdit(bt.dataset.be));
+}
+function biblioEdit(id){
+  const o=id?DB.biblio.find(x=>x.id===id):{id:uid(),corps:'',des:'',unite:'u',moH:0,mat:0,matl:0,niveau:'entreprise'};
+  openDlg(id?'Modifier l\'ouvrage':'Nouvel ouvrage',`
+   <div class="grid2"><div><label class="f">Corps d'état</label><input class="i" id="bo-c" value="${esc(o.corps)}"></div><div><label class="f">Unité</label><input class="i" id="bo-u" value="${esc(o.unite)}"></div></div>
+   <label class="f">Désignation</label><input class="i" id="bo-d" value="${esc(o.des)}">
+   <div class="grid3"><div><label class="f">MO (h/u)</label><input class="i" type="number" step="any" id="bo-mo" value="${o.moH}"></div><div><label class="f">Matériaux €/u</label><input class="i" type="number" step="any" id="bo-m" value="${o.mat}"></div><div><label class="f">Matériel €/u</label><input class="i" type="number" step="any" id="bo-ml" value="${o.matl}"></div></div>
+   <label class="f">Niveau</label><select class="i" id="bo-n">${['marché','entreprise','historique'].map(x=>`<option ${o.niveau===x?'selected':''}>${x}</option>`).join('')}</select>`,
+   [ id?{t:'Supprimer',cls:'bad',fn:()=>{DB.biblio=DB.biblio.filter(x=>x.id!==id);save();closeDlg();render();}}:null,
+     {t:'Enregistrer',cls:'',fn:()=>{o.corps=$('#bo-c').value||'Divers';o.des=$('#bo-d').value;o.unite=$('#bo-u').value||'u';o.moH=num($('#bo-mo').value);o.mat=num($('#bo-m').value);o.matl=num($('#bo-ml').value);o.niveau=$('#bo-n').value;if(!o.des.trim()){toast('Désignation ?');return;}if(!id)DB.biblio.push(o);save();closeDlg();render();}} ]);
+}
+
+/* ===== MÉTRÉ depuis plan DXF (parseur maison : LINE + LWPOLYLINE) ===== */
+function dxfMetre(text){
+  const L=text.split(/\r\n|\r|\n/);const pairs=[];for(let i=0;i+1<L.length;i+=2)pairs.push([parseInt(L[i].trim(),10),L[i+1].trim()]);
+  const by={};const add=(lay,k,val)=>{by[lay]=by[lay]||{len:0,area:0,nLine:0,nPoly:0};by[lay][k]+=val;};
+  let ent=null,verts=[],layer='0',closed=false,sx=null,sy=null,ex=null,ey=null;
+  function flush(){if(ent==='LINE'&&sx!=null&&ex!=null){add(layer,'len',Math.hypot(ex-sx,ey-sy));add(layer,'nLine',1);}
+    if(ent==='LWPOLYLINE'&&verts.length>1){let l=0;for(let k=1;k<verts.length;k++)l+=Math.hypot(verts[k][0]-verts[k-1][0],verts[k][1]-verts[k-1][1]);
+      if(closed){l+=Math.hypot(verts[0][0]-verts[verts.length-1][0],verts[0][1]-verts[verts.length-1][1]);let a=0;for(let k=0;k<verts.length;k++){const j=(k+1)%verts.length;a+=verts[k][0]*verts[j][1]-verts[j][0]*verts[k][1];}add(layer,'area',Math.abs(a)/2);}
+      add(layer,'len',l);add(layer,'nPoly',1);}
+    ent=null;verts=[];closed=false;sx=sy=ex=ey=null;layer='0';}
+  for(const [code,val] of pairs){
+    if(code===0){flush();ent=(val==='LINE'||val==='LWPOLYLINE')?val:null;continue;}
+    if(!ent)continue;
+    if(code===8)layer=val||'0';
+    else if(ent==='LINE'){if(code===10)sx=parseFloat(val);else if(code===20)sy=parseFloat(val);else if(code===11)ex=parseFloat(val);else if(code===21)ey=parseFloat(val);}
+    else if(ent==='LWPOLYLINE'){if(code===70)closed=(parseInt(val,10)&1)===1;else if(code===10)verts.push([parseFloat(val),0]);else if(code===20&&verts.length)verts[verts.length-1][1]=parseFloat(val);}
+  }
+  flush();return by;
+}
+let METRE=null,METRE_SCALE=1;
+function rEtMetre(v,back){
+  v.innerHTML=`${back}<div class="eb">Métreur · CAO</div><h1>Métré depuis un plan DXF</h1>
+   ${noteE("Importe un plan au format <b>DXF</b> : PILOTIS additionne les <b>longueurs</b> (murs, réseaux…) et les <b>surfaces</b> des polylignes fermées, <b>par calque</b>. Entités prises en charge : LINE et LWPOLYLINE. Vérifie l'unité du plan (souvent mm ou m) et ajuste le facteur d'échelle.")}
+   <div class="card no-print"><label class="btn block sec" style="display:flex">⬆️ Choisir un fichier DXF<input type="file" id="m-dxf" accept=".dxf" hidden></label>
+     <div class="grid2" style="margin-top:10px"><div><label class="f">Facteur d'échelle (×)</label><input class="i" type="number" step="any" id="m-sc" value="${METRE_SCALE}"></div>
+     <div><label class="f">Longueurs ÷1000 si plan en mm</label><button class="btn sec sm" id="m-mm" style="margin-top:6px">Plan en mm (÷1000)</button></div></div>
+     <p class="muted" style="font-size:12px;margin-top:6px">Surface = facteur². Astuce : si le plan est en millimètres, mets 0,001.</p></div>
+   ${METRE?(()=>{const k=Object.keys(METRE).sort();const sc=METRE_SCALE,tL=k.reduce((s,l)=>s+METRE[l].len*sc,0),tA=k.reduce((s,l)=>s+METRE[l].area*sc*sc,0);
+     return `<div class="kpis"><div class="kpi"><div class="v">${k.length}</div><div class="l">calques</div></div><div class="kpi"><div class="v">${nf0.format(tL)}</div><div class="l">ml au total</div></div><div class="kpi"><div class="v">${nf0.format(tA)}</div><div class="l">m² (polylignes fermées)</div></div></div>
+     <div class="card"><h3>Par calque</h3><table class="t"><thead><tr><th>Calque</th><th style="text-align:right">Longueur</th><th style="text-align:right">Surface</th><th style="text-align:right">Entités</th></tr></thead><tbody>
+     ${k.map(l=>`<tr><td>${esc(l)}</td><td style="text-align:right">${nf.format(METRE[l].len*sc)} ml</td><td style="text-align:right">${METRE[l].area?nf.format(METRE[l].area*sc*sc)+' m²':'—'}</td><td style="text-align:right">${METRE[l].nLine+METRE[l].nPoly}</td></tr>`).join('')}</tbody></table>
+     <p class="muted" style="font-size:12px;margin-top:6px">Les quantités dépendent de la propreté du plan (calques bien nommés). À recouper avec le métré manuel.</p></div>`;})():'<p class="muted">Importe un plan DXF pour lancer le métré.</p>'}`;
+  $('#m-dxf',v).onchange=async e=>{const f=e.target.files[0];if(!f)return;try{METRE=dxfMetre(await f.text());toast('Plan analysé');render();}catch(err){toast('DXF illisible : '+err.message);}};
+  $('#m-sc',v).onchange=e=>{METRE_SCALE=num(e.target.value)||1;render();};
+  $('#m-mm',v).onclick=()=>{METRE_SCALE=0.001;render();};
+}
+
+/* ===== ENCYCLOPÉDIE DTU & termes ===== */
+const DTU_LISTE=[
+ ['NF DTU 13.1','Fondations superficielles'],['NF DTU 13.3','Dallages'],['NF DTU 20.1','Maçonnerie de petits éléments — parois et murs'],
+ ['NF DTU 21','Exécution des ouvrages en béton'],['NF DTU 23.1','Murs en béton banché'],['NF DTU 25.41','Ouvrages en plaques de plâtre'],
+ ['NF DTU 25.42','Doublages et habillages en complexes/sandwichs'],['NF DTU 26.1','Enduits aux mortiers'],['NF DTU 27.1','Enduits projetés'],
+ ['NF DTU 31.1','Charpente et escaliers en bois'],['NF DTU 31.2','Construction de maisons à ossature bois'],['NF DTU 36.5','Mise en œuvre des fenêtres et portes extérieures'],
+ ['NF DTU 40.11/40.21','Couverture (ardoises, tuiles…)'],['NF DTU 43.1','Étanchéité des toitures-terrasses'],['NF DTU 52.2','Pose collée des revêtements céramiques'],
+ ['NF DTU 54.1','Revêtements de sol coulés'],['NF DTU 58.1','Plafonds suspendus'],['NF DTU 59.1','Travaux de peinture'],
+ ['NF DTU 60.1','Plomberie sanitaire'],['NF DTU 60.11','Dimensionnement des installations de plomberie'],['NF DTU 65.x','Chauffage'],['NF DTU 68.3','Ventilation mécanique']];
+const TERMES=[['DPGF','Décomposition du prix global et forfaitaire'],['DQE','Détail quantitatif estimatif'],['BPU','Bordereau de prix unitaires'],['DCE','Dossier de consultation des entreprises'],['CCTP','Cahier des clauses techniques particulières'],['CCAP','Cahier des clauses administratives particulières'],['OPR','Opérations préalables à la réception'],['GPA','Garantie de parfait achèvement (1 an)'],['TCE','Tous corps d\'état'],['VRD','Voirie et réseaux divers'],['SHAB','Surface habitable'],['SDP','Surface de plancher'],['ITI','Isolation thermique par l\'intérieur'],['ITE','Isolation thermique par l\'extérieur']];
+function rEtDTU(v,back){
+  const f=(EP._dtuq||'').toLowerCase();
+  const dtu=DTU_LISTE.filter(x=>!f||(x[0]+' '+x[1]).toLowerCase().includes(f));
+  const ter=TERMES.filter(x=>!f||(x[0]+' '+x[1]).toLowerCase().includes(f));
+  v.innerHTML=`${back}<div class="eb">Référentiel</div><h1>DTU & termes techniques</h1>
+   ${noteE("Liste <b>indicative</b> pour s'y retrouver vite. Les références et le contenu réglementaires doivent être vérifiés sur la source officielle (CSTB / AFNOR) avant usage contractuel.")}
+   <div class="card no-print"><input class="i" id="dtu-q" placeholder="Rechercher (ex. étanchéité, carrelage, DPGF…)" value="${esc(EP._dtuq||'')}"></div>
+   <div class="card"><h3>DTU (${dtu.length})</h3><table class="t">${dtu.map(x=>`<tr><td style="white-space:nowrap"><b>${esc(x[0])}</b></td><td>${esc(x[1])}</td></tr>`).join('')||'<tr><td class="muted">Aucun résultat</td></tr>'}</table></div>
+   <div class="card"><h3>Termes & sigles (${ter.length})</h3><table class="t">${ter.map(x=>`<tr><td style="white-space:nowrap"><b>${esc(x[0])}</b></td><td>${esc(x[1])}</td></tr>`).join('')||'<tr><td class="muted">Aucun résultat</td></tr>'}</table></div>`;
+  $('#dtu-q',v).oninput=e=>{EP._dtuq=e.target.value;const cur=e.target.selectionStart;render();const nx=$('#dtu-q');if(nx){nx.focus();nx.setSelectionRange(cur,cur);}};
+}
+
 function rEtDiffus(v,back){
   const d=DB.diffus,n=d.logements.length,tri=diffTries(),exclus=d.logements.filter(diffExclu).length,sem=n?diffSemaines():[];
   const totTach=tri.reduce((s,l)=>s+l.nb,0);
