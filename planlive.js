@@ -8,12 +8,12 @@
      de l'entreprise (BBNE bleu, GDS vert, ISOWECK orange), qui clignote en ROUGE si l'équipe touche une zone non
      diagnostiquée ou une zone amiantée (analyse par tâche EvoludDiagTaches.analyse) ;
    - liste par entreprise, alertes, itinéraire, « Ouvrir le logement » ; actualisation toute seule chaque minute.
-   Ouverture : bouton 🗺️ (en-tête, à côté du 🏙️) ou #/plan.   API : window.EvoludPlan.open(), .donnees(date)
+   Ouverture : bouton 🗺️ (en-tête, à côté du 🏙️ ; sur PC bouton rond en bas à gauche si l'en-tête le cache) ou #/planlive.   API : window.EvoludPlan.open(), .donnees(date)
 */
 (function () {
   'use strict';
   if (window.EvoludPlan) return;
-  var VERSION = 'planlive-1.0 (Évolud v6.97)';
+  var VERSION = 'planlive-1.1 (Évolud v6.97.1)';
   var ENT = { BBNE: '#2f6fd1', GDS: '#2fa866', ISOWECK: '#f0a020' };
   var AMC = { am: '#d93a2f', compl: '#f0a020', ok: '#2fa866', nd: '#9aa3ad' };
   var AML = { am: '☣️ Amiante au diag', compl: '🟠 Diag complémentaire à demander', ok: '🟢 Diag sans amiante', nd: '⚪ Pas de diag' };
@@ -158,19 +158,25 @@
       L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', { maxZoom: 19, attribution: '© IGN' }).addTo(S.carte);
       S.cadre = 0; dessiner(); S.timer = setInterval(dessiner, 60000);
     }).catch(function (e) { var m = document.getElementById('plMap'); if (m) m.innerHTML = '<div class="pl-vide">' + esc(e.message) + ' – la liste reste disponible.</div>'; panneau(S.D = donnees(S.jour)); });
-    if (location.hash !== '#/plan') history.replaceState(null, '', location.pathname + '#/plan');
+    if (location.hash !== '#/planlive') history.replaceState(null, '', location.pathname + '#/planlive');
   }
   function echap(e) { if (e.key === 'Escape') fermer(); }
   function fermer() {
     clearInterval(S.timer); S.timer = null; if (S.carte) { S.carte.remove(); S.carte = null; S.couche = null; }
     var d = document.getElementById('plDlg'); if (d) d.remove(); document.body.classList.remove('pl-on'); document.removeEventListener('keydown', echap);
-    if (location.hash === '#/plan') history.replaceState(null, '', location.pathname + '#/home');
+    if (location.hash === '#/planlive') history.replaceState(null, '', location.pathname + '#/home');
   }
   function poseBouton() {
-    if (document.getElementById('plTab')) return;
-    var ref = document.getElementById('e3dTab') || document.getElementById('btnSync'), b = document.createElement('button');
-    b.id = 'plTab'; b.type = 'button'; b.textContent = '🗺️'; b.title = 'Plan dynamique : équipes + amiante'; b.setAttribute('aria-label', 'Plan dynamique'); b.onclick = open;
-    if (ref && ref.parentNode) { b.className = ref.className || 'btn'; ref.parentNode.insertBefore(b, ref); } else { b.className = 'pl-fab'; document.body.appendChild(b); }
+    if (!document.getElementById('plTab')) {
+      var ref = document.getElementById('e3dTab') || document.getElementById('btnSync'), b = document.createElement('button');
+      b.id = 'plTab'; b.type = 'button'; b.textContent = '🗺️'; b.title = 'Plan dynamique : équipes + amiante'; b.setAttribute('aria-label', 'Plan dynamique'); b.onclick = open;
+      if (ref && ref.parentNode) { b.className = ref.className || 'btn'; ref.parentNode.insertBefore(b, ref); } else { b.className = 'pl-fab'; document.body.appendChild(b); }
+    }
+    // v1.1 : si le bouton d'en-tête n'est pas visible (cas PC), bouton rond toujours visible en bas à gauche
+    var t = document.getElementById('plTab'), vis = t && t.className !== 'pl-fab' && t.offsetParent !== null && t.getBoundingClientRect().width > 0;
+    var f = document.getElementById('plFab');
+    if (!vis && !f && !(t && t.className === 'pl-fab')) { f = document.createElement('button'); f.id = 'plFab'; f.type = 'button'; f.className = 'pl-fab'; f.textContent = '🗺️'; f.title = 'Plan dynamique : équipes + amiante'; f.setAttribute('aria-label', 'Plan dynamique'); f.onclick = open; document.body.appendChild(f); }
+    else if (vis && f) f.remove();
   }
   var CSS = '#plDlg{position:fixed;inset:0;background:rgba(5,15,30,.6);z-index:9998;display:flex;justify-content:center;align-items:center;padding:10px}' +
     '#plDlg .pl-box{background:#fff;color:#14202e;border-radius:16px;width:100%;max-width:1300px;height:min(94vh,900px);display:flex;flex-direction:column;padding:12px;box-shadow:0 12px 40px rgba(0,0,0,.35)}' +
@@ -189,13 +195,14 @@
     '.pl-pop{font-size:13.5px}.pl-am{color:#fff;border-radius:8px;padding:3px 8px;margin-top:6px;font-weight:700}.pl-t{border-top:1px solid #eee;padding:5px 0}.pl-r{color:#b3261e;font-weight:700}.pl-o{color:#8a5a00;font-weight:700}.pl-ok{color:#2f7d4f;font-weight:700}.pl-c{color:#2f6fd1;font-weight:700}' +
     '.pl-bt{display:flex;gap:6px;margin-top:6px}.pl-bt a{flex:1;text-align:center;background:#1F3864;color:#fff!important;border-radius:8px;padding:9px 6px;text-decoration:none;font-weight:700}' +
     '.pl-fab{position:fixed;left:14px;bottom:calc(134px + env(safe-area-inset-bottom));width:52px;height:52px;border-radius:50%;border:0;background:#1F3864;color:#fff;font-size:24px;box-shadow:0 4px 14px rgba(0,0,0,.3);z-index:900}' +
-    'body.pl-on .pl-fab{display:none}@media (prefers-reduced-motion:reduce){.pl-m.al{animation:none;outline:4px solid #d93a2f}}' +
+    'body.pl-on .pl-fab{display:none}#plFab{bottom:calc(194px + env(safe-area-inset-bottom))}@media (prefers-reduced-motion:reduce){.pl-m.al{animation:none;outline:4px solid #d93a2f}}' +
     '@media (max-width:760px){#plDlg{padding:0}#plDlg .pl-box{height:100%;border-radius:0;overflow:auto;display:block}.pl-lay{display:block;flex:none}#plMap{height:55vh}#plSide{margin-top:8px;overflow:visible}}';
   function init() {
     var st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     poseBouton(); new MutationObserver(poseBouton).observe(document.body, { childList: true, subtree: true });
-    addEventListener('hashchange', function () { if (location.hash === '#/plan') open(); });
-    if (location.hash === '#/plan') setTimeout(open, 1500);
+    addEventListener('hashchange', function () { if (/^#\/plan-?live$/.test(location.hash)) open(); });
+    if (/^#\/plan-?live$/.test(location.hash)) setTimeout(open, 1500);
+    setInterval(poseBouton, 3000);   // l'en-tête peut changer selon la taille d'écran
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   window.EvoludPlan = { open: open, donnees: donnees, version: VERSION };

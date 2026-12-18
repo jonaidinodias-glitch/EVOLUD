@@ -1,7 +1,8 @@
+// v6.97.1 : 🗺️ Plan dynamique visible sur PC (bouton rond si l'en-tête le cache) + lien #/planlive + cache evolud-v6971 – fait par Saïd
 // v6.97 : 🗺️ Plan dynamique (planlive.js, lecture seule) – équipes en intervention à l'instant T + présence d'amiante + alertes zone non diagnostiquée, bouton 🗺️ ou #/plan + cache evolud-v697 – fait par Saïd
 // v6.96 : 🤝 Heures d'insertion (heures.js) – suivi clause sociale BBNE / co-traitants / sous-traitants : objectifs, saisie semaine, tableau de bord, export Excel, sauvegarde .json + cache evolud-v696 – fait par Saïd
 /* Évolud – cache hors ligne · conçu et développé par Saïd OUFQIR */
-const C = 'evolud-v697', IMG = 'evolud-img';
+const C = 'evolud-v6971', IMG = 'evolud-img';
 const FILES = ['./', 'index.html', 'boot.js', 'idx.js', 'data.js.enc', 'lib.js.enc', 'plan.js.enc', 'app.js.enc', 'diags.js.enc', 'charge.js.enc', 'mt.js.enc', 'fin.js.enc', 'opr.js.enc', 'cr.js.enc', 'ajout.js.enc', 'v52.js.enc', 'v53.js.enc', 'v54.js.enc', 'v55.js.enc', 'ops.js.enc', 'pen.js.enc', 'etat.js.enc', 'gam.js.enc', 'pano.js.enc', 'vr.js.enc', 'proteg.js.enc', 'm6.js.enc', 'outils.js.enc', 'v6.js.enc', 'gall.js.enc', 'guide.js', 'scen.js', 'logi.js', 'diagam.js', 'dtu.js', 'cite3d.js', 'realise.js', 'scenreel.js', 'heures.js', 'planlive.js', 'logistique.html', 'indices.html', 'erbm.html', 'plans.json.enc', 'plans2.json.enc', 'manifest.json', 'icon-192.png', 'icon-512.png'];  // v5.8.0 : fichiers chiffrés
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => Promise.allSettled(FILES.map(f => c.add(f)))).then(() => self.skipWaiting())); });  // v5.31.3 : un fichier manquant ne bloque plus l'installation
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C && k !== IMG).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
