@@ -13,7 +13,7 @@
 (function () {
   'use strict';
   if (window.EvoludPlan) return;
-  var VERSION = 'planlive-1.1 (Évolud v6.97.1)';
+  var VERSION = 'planlive-1.2 (Évolud v6.97.2)';
   var ENT = { BBNE: '#2f6fd1', GDS: '#2fa866', ISOWECK: '#f0a020' };
   var AMC = { am: '#d93a2f', compl: '#f0a020', ok: '#2fa866', nd: '#9aa3ad' };
   var AML = { am: '☣️ Amiante au diag', compl: '🟠 Diag complémentaire à demander', ok: '🟢 Diag sans amiante', nd: '⚪ Pas de diag' };
@@ -166,13 +166,14 @@
     var d = document.getElementById('plDlg'); if (d) d.remove(); document.body.classList.remove('pl-on'); document.removeEventListener('keydown', echap);
     if (location.hash === '#/planlive') history.replaceState(null, '', location.pathname + '#/home');
   }
-  function poseBouton() {
+  function poseBouton(verifier) {
     if (!document.getElementById('plTab')) {
       var ref = document.getElementById('e3dTab') || document.getElementById('btnSync'), b = document.createElement('button');
       b.id = 'plTab'; b.type = 'button'; b.textContent = '🗺️'; b.title = 'Plan dynamique : équipes + amiante'; b.setAttribute('aria-label', 'Plan dynamique'); b.onclick = open;
       if (ref && ref.parentNode) { b.className = ref.className || 'btn'; ref.parentNode.insertBefore(b, ref); } else { b.className = 'pl-fab'; document.body.appendChild(b); }
     }
-    // v1.1 : si le bouton d'en-tête n'est pas visible (cas PC), bouton rond toujours visible en bas à gauche
+    // v1.2 : contrôle de visibilité seulement toutes les 3 s (jamais à chaque changement de page : aucun ralentissement)
+    if (verifier !== true) return;
     var t = document.getElementById('plTab'), vis = t && t.className !== 'pl-fab' && t.offsetParent !== null && t.getBoundingClientRect().width > 0;
     var f = document.getElementById('plFab');
     if (!vis && !f && !(t && t.className === 'pl-fab')) { f = document.createElement('button'); f.id = 'plFab'; f.type = 'button'; f.className = 'pl-fab'; f.textContent = '🗺️'; f.title = 'Plan dynamique : équipes + amiante'; f.setAttribute('aria-label', 'Plan dynamique'); f.onclick = open; document.body.appendChild(f); }
@@ -199,10 +200,10 @@
     '@media (max-width:760px){#plDlg{padding:0}#plDlg .pl-box{height:100%;border-radius:0;overflow:auto;display:block}.pl-lay{display:block;flex:none}#plMap{height:55vh}#plSide{margin-top:8px;overflow:visible}}';
   function init() {
     var st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    poseBouton(); new MutationObserver(poseBouton).observe(document.body, { childList: true, subtree: true });
+    var att = 0; poseBouton(true); new MutationObserver(function () { if (!att) att = setTimeout(function () { att = 0; poseBouton(); }, 500); }).observe(document.body, { childList: true, subtree: true });
     addEventListener('hashchange', function () { if (/^#\/plan-?live$/.test(location.hash)) open(); });
     if (/^#\/plan-?live$/.test(location.hash)) setTimeout(open, 1500);
-    setInterval(poseBouton, 3000);   // l'en-tête peut changer selon la taille d'écran
+    setInterval(function () { poseBouton(true); }, 3000);   // l'en-tête peut changer selon la taille d'écran
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   window.EvoludPlan = { open: open, donnees: donnees, version: VERSION };

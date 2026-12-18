@@ -29,3 +29,4 @@ EN CAS DE PROBLÈME : remettre index.html et sw.js de la v6.96 (planlive.js seul
 Conçu et développé par Saïd OUFQIR.
 
 v6.97.1 (18/12/2026) : sur PC, bouton rond 🗺️ en bas à gauche quand l'en-tête ne montre pas le bouton ; lien direct devenu evolud-chantier.fr/#/planlive (#/plan pouvait ouvrir une page d'origine d'Évolud) ; cache evolud-v6971. Fichiers : planlive.js, sw.js.
+v6.97.2 (18/12/2026) : contrôle du bouton seulement toutes les 3 s (plus aucun calcul à chaque changement d'écran) ; cache evolud-v6972.
