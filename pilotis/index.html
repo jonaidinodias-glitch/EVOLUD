@@ -183,7 +183,9 @@ function ensureDB(r){
   delete r.user;
   if(!r.biblio)r.biblio=defaultBiblio();
   if(!r.cloud)r.cloud={url:'',key:'',company:'',auto:false};
-  if(!r.typo)r.typo=defaultTypo();if(!r.diffus)r.diffus={taskCols:[],logements:[],params:{start:'2026-07-08',cadence:5},durees:defaultDurees()};if(!r.diffus.durees)r.diffus.durees=defaultDurees();if(!r.reception)r.reception=[];return r;}
+  if(!r.typo)r.typo=defaultTypo();if(!r.diffus)r.diffus={taskCols:[],logements:[],params:{start:'2026-07-08',cadence:5},durees:defaultDurees()};if(!r.diffus.durees)r.diffus.durees=defaultDurees();if(!r.reception)r.reception=[];
+  if(!r.veille)r.veille={kw:"ingénierie, maîtrise d'œuvre, OPC, assistance à maîtrise d'ouvrage, économie de la construction",deps:"59, 62, 80, 02, 60"};
+  return r;}
 function load(){try{const r=JSON.parse(localStorage.getItem(KEY));if(r&&r.ent)return ensureDB(r);}catch(e){}return ensureDB(seed());}
 let DB=load();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(DB));}catch(e){toast('Mémoire pleine — exporte une sauvegarde');}cloudAuto();}
@@ -632,7 +634,7 @@ function rEnt(v){
    <div class="card" style="margin-top:12px"><h3>💾 Sauvegarde (fichier)</h3>
      <div class="wrap"><button class="btn sec sm" id="e-exp">⬇️ Exporter</button>
      <label class="btn sec sm" style="display:inline-flex">⬆️ Importer<input type="file" id="e-imp" accept="application/json" hidden></label></div></div>
-   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v2.7 · Conçu et développé par Saïd Oufqir</p>`;
+   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v2.8 · Conçu et développé par Saïd Oufqir</p>`;
   $('#e-save',v).onclick=()=>{Object.assign(e,{nom:$('#e-nom').value,siret:$('#e-siret').value,tel:$('#e-tel').value,adresse:$('#e-adr').value,cp:$('#e-cp').value,ville:$('#e-ville').value,mentions:$('#e-ment').value,coutH:num($('#e-ch').value),fg:num($('#e-fg').value),marge:num($('#e-mg').value),tva:num($('#e-tva').value),seuilCharge:num($('#e-sc').value)});save();toast('Enregistré');};
   $('#cl-save',v).onclick=()=>{DB.cloud.url=cleanUrl($('#cl-url').value);DB.cloud.key=cleanKey($('#cl-key').value);DB.cloud.company=$('#cl-co').value.trim();DB.cloud.auto=$('#cl-auto').checked;save();toast('Clé: '+DB.cloud.key.length+' caractères enregistrés');render();};
   $('#cl-push',v).onclick=()=>{DB.cloud.url=cleanUrl($('#cl-url').value);DB.cloud.key=cleanKey($('#cl-key').value);DB.cloud.company=$('#cl-co').value.trim();cloudPush(false);};
@@ -917,6 +919,7 @@ const EP={
   transfert:{pv:0,objectif:0,chk:{}}
 };
 const E_OUTILS=[
+  ['veille','📡','Veille appels d\'offres','Détecte en direct les marchés (BOAMP) pour ton profil, prépare la réponse'],
   ['paliers','🏅','Paliers & forfaits','Bronze · Silver · Gold : ce que contient chaque offre et où la trouver'],
   ['biblio','📚','Bibliothèque de prix','Bordereau tous corps d\'état, 3 niveaux, inséré direct dans les devis'],
   ['metre','📐','Métré depuis plan (DXF)','Importe un plan DXF : longueurs et surfaces par calque'],
@@ -944,10 +947,56 @@ function rEtudes(v){
     return;
   }
   const back=`<p><a href="#" id="e-back" class="muted no-print">← Pôle Études & pilotage</a></p>`;
-  ({paliers:rEtPaliers,biblio:rEtBiblio,metre:rEtMetre,dtu:rEtDTU,diffus:rEtDiffus,gonogo:rEtGonogo,prix:rEtPrix,typo:rEtTypo,struct:rEtStruct,plan:rEtPlanning,achats:rEtAchats,qse:rEtQSE,juri:rEtJuri,transfert:rEtTransfert,bim:rEtBIM,reception:rEtReception}[ESUB])(v,back);
+  ({veille:rEtVeille,paliers:rEtPaliers,biblio:rEtBiblio,metre:rEtMetre,dtu:rEtDTU,diffus:rEtDiffus,gonogo:rEtGonogo,prix:rEtPrix,typo:rEtTypo,struct:rEtStruct,plan:rEtPlanning,achats:rEtAchats,qse:rEtQSE,juri:rEtJuri,transfert:rEtTransfert,bim:rEtBIM,reception:rEtReception}[ESUB])(v,back);
   const b=$('#e-back',v);if(b)b.onclick=e=>{e.preventDefault();ESUB='hub';render();};
 }
 const noteE=t=>`<p class="note" style="border-left:3px solid var(--c)">${t}</p>`;
+
+/* ===== VEILLE APPELS D'OFFRES (BOAMP en direct) ===== */
+let VEILLE_RES=null,VEILLE_ERR='',VEILLE_LOAD=false;
+function veilleKeywords(){return (DB.veille.kw||'').split(',').map(s=>s.trim()).filter(Boolean);}
+function veilleDeps(){return (DB.veille.deps||'').split(',').map(s=>s.trim()).filter(Boolean);}
+async function veilleSearch(){
+  VEILLE_LOAD=true;VEILLE_ERR='';render();
+  try{
+    const kw=veilleKeywords();
+    const where=kw.length?kw.map(k=>'"'+k.replace(/"/g,'')+'"').join(' OR '):'"ingénierie"';
+    const url='https://boamp-datadila.opendatasoft.com/api/explore/v2.1/catalog/datasets/boamp/records?limit=30&order_by=dateparution%20desc&where='+encodeURIComponent(where);
+    const r=await fetch(url);
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const j=await r.json();
+    const deps=veilleDeps();
+    let rows=(j.results||j.records||[]).map(rec=>{const f=rec.fields||rec;
+      const id=f.idweb||f.id||'';
+      return {objet:f.objet||f.objet_complet||f.intitule||f.titre||'(sans objet)',acheteur:f.nomacheteur||f.nom_acheteur||f.acheteur||f.organisme||'',dep:String(f.code_departement||f.departement||''),dateParution:f.dateparution||f.date_parution||'',dateLimite:f.datelimitereponse||f.date_limite_reponse||'',type:f.famille_libelle||f.nature_libelle||f.type_avis||'',lien:id?('https://www.boamp.fr/pages/avis/?q=idweb%3A'+encodeURIComponent(id)):(f.url||'https://www.boamp.fr')};});
+    if(deps.length)rows=rows.filter(x=>!x.dep||deps.some(d=>x.dep.includes(d)));
+    VEILLE_RES=rows;VEILLE_LOAD=false;render();
+  }catch(e){VEILLE_ERR=e.message;VEILLE_LOAD=false;render();}
+}
+function veillePrepare(x){
+  DB.ao.unshift({id:uid(),nom:x.objet.slice(0,120),moa:x.acheteur,montant:0,charge:0,indice:50,decision:'',lots:'',devis:null,source:'BOAMP',lien:x.lien,dateLimite:x.dateLimite});
+  save();toast('Dossier créé dans « Appels d\'offres »');
+}
+function rEtVeille(v,back){
+  const ve=DB.veille;
+  const res=VEILLE_RES;
+  v.innerHTML=`${back}<div class="eb">Pipeline commercial · EXTRA Ingénierie</div><h1>Veille appels d'offres</h1>
+   ${noteE("Détection en direct des marchés publics (source <b>BOAMP</b>). L'appli prépare le dossier de réponse ; <b>le dépôt reste fait par toi</b> (signature, certificat, engagement juridique).")}
+   <div class="card no-print"><h3>Ton profil de recherche</h3>
+     <label class="f">Mots-clés (séparés par des virgules)</label><textarea class="i" id="ve-kw" style="min-height:60px">${esc(ve.kw)}</textarea>
+     <label class="f">Départements (ex. 59, 62…)</label><input class="i" id="ve-dep" value="${esc(ve.deps)}">
+     <button class="btn block" id="ve-go" style="margin-top:10px">${VEILLE_LOAD?'Recherche…':'🔎 Rechercher les appels d\'offres'}</button></div>
+   ${VEILLE_ERR?`<div class="card"><p class="note" style="border-left:3px solid var(--nogo)">La recherche directe n'a pas abouti (${esc(VEILLE_ERR)}). Tu peux chercher sur les sources officielles :</p>
+     <div class="wrap"><a class="btn sec sm" href="https://www.boamp.fr" target="_blank" rel="noopener">BOAMP</a><a class="btn sec sm" href="https://www.marches-publics.gouv.fr" target="_blank" rel="noopener">PLACE</a><a class="btn sec sm" href="https://ted.europa.eu" target="_blank" rel="noopener">TED (Europe)</a></div></div>`:''}
+   ${res?(res.length?`<div class="card hl"><h3>${res.length} appels d'offres trouvés</h3></div>
+     ${res.map(x=>`<div class="card"><b>${esc(x.objet)}</b>
+       <div class="muted" style="font-size:13px;margin:6px 0">${x.acheteur?esc(x.acheteur)+' · ':''}${x.dep?'Dép. '+esc(x.dep)+' · ':''}${x.type?esc(x.type):''}</div>
+       ${x.dateLimite?`<div style="font-size:13px">⏳ Limite de réponse : <b>${esc(frd(x.dateLimite))}</b></div>`:''}
+       <div class="wrap" style="margin-top:8px"><a class="btn sec sm" href="${esc(x.lien)}" target="_blank" rel="noopener">Voir l'avis</a><button class="btn sm" data-ve-prep='${esc(JSON.stringify(x))}'>📝 Préparer la réponse</button></div></div>`).join('')}`
+     :'<div class="card"><p class="muted">Aucun résultat pour ces mots-clés. Élargis les mots-clés ou enlève le filtre départements.</p></div>'):''}`;
+  $('#ve-go',v).onclick=()=>{ve.kw=$('#ve-kw').value;ve.deps=$('#ve-dep').value;save();veilleSearch();};
+  $$('[data-ve-prep]',v).forEach(b=>b.onclick=()=>{try{veillePrepare(JSON.parse(b.dataset.vePrep));}catch(e){toast('Erreur');}});
+}
 
 /* ===== PALIERS & FORFAITS (Bronze / Silver / Gold) ===== */
 function rEtPaliers(v,back){
