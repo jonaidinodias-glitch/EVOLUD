@@ -634,7 +634,7 @@ function rEnt(v){
    <div class="card" style="margin-top:12px"><h3>💾 Sauvegarde (fichier)</h3>
      <div class="wrap"><button class="btn sec sm" id="e-exp">⬇️ Exporter</button>
      <label class="btn sec sm" style="display:inline-flex">⬆️ Importer<input type="file" id="e-imp" accept="application/json" hidden></label></div></div>
-   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v2.8 · Conçu et développé par Saïd Oufqir</p>`;
+   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v2.9 · Conçu et développé par Saïd Oufqir</p>`;
   $('#e-save',v).onclick=()=>{Object.assign(e,{nom:$('#e-nom').value,siret:$('#e-siret').value,tel:$('#e-tel').value,adresse:$('#e-adr').value,cp:$('#e-cp').value,ville:$('#e-ville').value,mentions:$('#e-ment').value,coutH:num($('#e-ch').value),fg:num($('#e-fg').value),marge:num($('#e-mg').value),tva:num($('#e-tva').value),seuilCharge:num($('#e-sc').value)});save();toast('Enregistré');};
   $('#cl-save',v).onclick=()=>{DB.cloud.url=cleanUrl($('#cl-url').value);DB.cloud.key=cleanKey($('#cl-key').value);DB.cloud.company=$('#cl-co').value.trim();DB.cloud.auto=$('#cl-auto').checked;save();toast('Clé: '+DB.cloud.key.length+' caractères enregistrés');render();};
   $('#cl-push',v).onclick=()=>{DB.cloud.url=cleanUrl($('#cl-url').value);DB.cloud.key=cleanKey($('#cl-key').value);DB.cloud.company=$('#cl-co').value.trim();cloudPush(false);};
@@ -703,28 +703,79 @@ function methCut(points,L){
   }
   return segs;
 }
+const PRIX_ROT={beton:140,acier:1.5,coffrage:7,huile:3,passerelle:50,taux_h:40}; // €, indicatifs
 function methRotation(p){
   const Lx=num(p.Lx),Ly=num(p.Ly),nref=Math.max(0,Math.floor(num(p.refends)));
-  const couverture=Math.max(0.1,num(p.nb_banches)*num(p.long_banche)), rot=Math.max(1,Math.round(num(p.rotations_jour)));
-  const perim=[[0,0],[Lx,0],[Lx,Ly],[0,Ly],[0,0]];let segs=methCut(perim,couverture);
-  for(let k=1;k<=nref;k++){const x=Lx*k/(nref+1);segs=segs.concat(methCut([[x,0],[x,Ly]],couverture));}
-  const lineaire=2*(Lx+Ly)+nref*Ly, nn=segs.length, jours=nn?Math.ceil(nn/rot):0;
-  const v_beton=lineaire*num(p.hauteur)*num(p.ep_voile), passerelles=lineaire?Math.ceil(lineaire/Math.max(0.1,num(p.espacement_passerelle))):0, heures=nn*num(p.temps_rotation);
-  const out=segs.map((s,i)=>({idx:i+1,x1:s[0],y1:s[1],x2:s[2],y2:s[3],long:s[4],jour:Math.floor(i/rot)+1}));
-  return {segs:out,Lx,Ly,n:nn,jours,rot,couverture,lineaire,v_beton,passerelles,heures};
+  const lb=Math.max(0.1,num(p.long_banche)), nbg=Math.max(1,Math.floor(num(p.nb_banches))), rot=Math.max(1,Math.round(num(p.rotations_jour)));
+  const haut=num(p.hauteur), ep=num(p.ep_voile), esp=Math.max(0.1,num(p.espacement_passerelle));
+  // 1 banche = 1 panneau de longueur lb (coupe à chaque angle)
+  const perim=[[0,0],[Lx,0],[Lx,Ly],[0,Ly],[0,0]];
+  let segs=methCut(perim,lb).map(s=>({x1:s[0],y1:s[1],x2:s[2],y2:s[3],long:s[4],perim:true}));
+  for(let k=1;k<=nref;k++){const x=Lx*k/(nref+1);segs=segs.concat(methCut([[x,0],[x,Ly]],lb).map(s=>({x1:s[0],y1:s[1],x2:s[2],y2:s[3],long:s[4],perim:false})));}
+  const banches=segs.map((s,i)=>({...s,idx:i+1,pose:Math.floor(i/nbg)+1,jour:Math.floor(Math.floor(i/nbg)/rot)+1}));
+  const n=banches.length, poses=Math.ceil(n/nbg), jours=Math.ceil(poses/rot);
+  // passerelles d'encorbellement le long du périmètre, tous les "esp" mètres
+  const cx=Lx/2, cy=Ly/2, passPts=[]; let acc=0;
+  for(let j=1;j<perim.length;j++){const ax=perim[j-1][0],ay=perim[j-1][1],bx=perim[j][0],by=perim[j][1];
+    const dx=bx-ax,dy=by-ay,d=Math.hypot(dx,dy);if(d===0)continue;const ux=dx/d,uy=dy/d;let t=esp-acc;
+    while(t<d-1e-9){const px=ax+ux*t,py=ay+uy*t;let nx=0,ny=0;
+      if(Math.abs(py-0)<1e-6)ny=-1;else if(Math.abs(py-Ly)<1e-6)ny=1;else if(Math.abs(px-0)<1e-6)nx=-1;else if(Math.abs(px-Lx)<1e-6)nx=1;
+      passPts.push({x:px,y:py,nx,ny});t+=esp;}
+    acc=(acc+d)%esp;}
+  const lineaire=2*(Lx+Ly)+nref*Ly;
+  const surf_voile=lineaire*haut, coffrage=surf_voile*2, beton=lineaire*haut*ep, acier=beton*70, passerelles=passPts.length;
+  const heures=poses*num(p.temps_rotation);
+  const quant=[["Banches (panneaux)",n,"u"],["Poses (banchées)",poses,"u"],["Linéaire de voiles",lineaire,"ml"],["Surface coffrante",coffrage,"m²"],["Béton",beton,"m³"],["Acier HA (ratio 70 kg/m³)",acier,"kg"],["Passerelles d'encorbellement",passerelles,"u"]];
+  const prestations=["Implantation et traçage des voiles","Pose des aciers (cage, attentes, réservations)","Mise en place et réglage des banches","Pose des passerelles d'encorbellement et sécurités","Coulage et vibrage du béton","Décoffrage, nettoyage et huilage","Rotation vers la banchée suivante"];
+  const materiaux=[["Béton prêt à l'emploi",beton,"m³",PRIX_ROT.beton],["Acier HA",acier,"kg",PRIX_ROT.acier],["Coffrage banches (location)",coffrage,"m²",PRIX_ROT.coffrage],["Huile de décoffrage",coffrage*0.03,"L",PRIX_ROT.huile],["Passerelles (location)",passerelles,"u",PRIX_ROT.passerelle],["Main-d'œuvre coffreur",heures,"h",PRIX_ROT.taux_h]].map(m=>[m[0],m[1],m[2],m[3],m[1]*m[3]]);
+  const total_eur=materiaux.reduce((s,m)=>s+m[4],0);
+  return {banches,passPts,Lx,Ly,n,poses,jours,rot,nbg,lb,haut,ep,lineaire,beton,acier,coffrage,passerelles,heures,quant,prestations,materiaux,total_eur};
 }
-const colJour=j=>`hsl(${(j*47)%360},62%,58%)`;
+const JOUR_PAL=['#4a90d9','#4caf7d','#e0a54a','#9b6bd6','#e57373','#48b0a8','#c98a3a','#7686c4','#6abf69','#d178a8'];
+const colJour=j=>JOUR_PAL[(j-1)%JOUR_PAL.length];
 function methSvg(r){
   const Lx=r.Lx,Ly=r.Ly;if(Lx<=0||Ly<=0)return '<p class="muted">Renseigne des dimensions valides.</p>';
-  const ech=620/Math.max(Lx,Ly),m=36,top=20,W=Lx*ech+2*m,H=Ly*ech+2*m+top;
-  const X=x=>m+x*ech,Y=y=>top+m+y*ech;const P=[];
-  P.push(`<svg viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" style="width:100%;max-width:760px;background:#07111b;border:1px solid var(--l);border-radius:10px">`);
-  P.push(`<rect x="${X(0).toFixed(0)}" y="${Y(0).toFixed(0)}" width="${(Lx*ech).toFixed(0)}" height="${(Ly*ech).toFixed(0)}" fill="none" stroke="#223247" stroke-dasharray="4 4"/>`);
-  r.segs.forEach(s=>{const col=colJour(s.jour),mx=(X(s.x1)+X(s.x2))/2,my=(Y(s.y1)+Y(s.y2))/2;
-    P.push(`<line x1="${X(s.x1).toFixed(0)}" y1="${Y(s.y1).toFixed(0)}" x2="${X(s.x2).toFixed(0)}" y2="${Y(s.y2).toFixed(0)}" stroke="${col}" stroke-width="5" stroke-linecap="round"/>`);
-    P.push(`<circle cx="${mx.toFixed(0)}" cy="${my.toFixed(0)}" r="8" fill="#07111b" stroke="${col}" stroke-width="1.5"/><text x="${mx.toFixed(0)}" y="${(my+3).toFixed(0)}" font-size="9" fill="#e8f1f8" text-anchor="middle">${s.idx}</text>`);});
-  const lx=X(0);const leg=[];for(let j=1;j<=r.jours;j++){leg.push(`<rect x="${(lx+(j-1)*58).toFixed(0)}" y="2" width="12" height="12" rx="2" fill="${colJour(j)}"/><text x="${(lx+(j-1)*58+17).toFixed(0)}" y="12" font-size="11" fill="#8aa2b8">Jour ${j}</text>`);}
-  P.push(leg.join(''));P.push('</svg>');return P.join('');
+  const ech=640/Math.max(Lx,Ly),ML=74,MT=74,MR=44,MB=34,LEG=86;
+  const pw=Lx*ech,ph=Ly*ech,W=ML+pw+MR,Hp=MT+ph+MB,H=Hp+LEG;
+  const X=x=>ML+x*ech,Y=y=>MT+y*ech,t=Math.max(7,r.ep*ech),f=n=>n.toFixed(1);
+  const P=[`<svg viewBox="0 0 ${f(W)} ${f(H)}" style="width:100%;max-width:820px;background:#fff;border:1px solid var(--l);border-radius:10px">`];
+  P.push(`<rect x="3" y="3" width="${f(W-6)}" height="${f(H-6)}" fill="none" stroke="#12203a" stroke-width="1.5"/>`);
+  // trame de fond
+  P.push(`<defs><pattern id="hatch" width="6" height="6" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><line x1="0" y1="0" x2="0" y2="6" stroke="#2b6cb0" stroke-width="1"/></pattern></defs>`);
+  // emprise bâtiment (deux lignes = murs)
+  P.push(`<rect x="${f(X(0)-t/2)}" y="${f(Y(0)-t/2)}" width="${f(pw+t)}" height="${f(ph+t)}" fill="none" stroke="#12203a" stroke-width="1"/>`);
+  P.push(`<rect x="${f(X(0)+t/2)}" y="${f(Y(0)+t/2)}" width="${f(pw-t)}" height="${f(ph-t)}" fill="none" stroke="#12203a" stroke-width="1"/>`);
+  // passerelles (plateforme + garde-corps)
+  r.passPts.forEach(q=>{const bx=X(q.x),by=Y(q.y),dp=Math.max(14,1.0*ech),pw2=Math.max(10,0.7*ech);
+    let x0,y0,w,h,gx1,gy1,gx2,gy2;
+    if(q.ny){const yo=by+q.ny*(t/2);x0=bx-pw2/2;y0=q.ny<0?yo-dp:yo;w=pw2;h=dp;gy1=gy2=q.ny<0?yo-dp:yo+dp;gx1=x0;gx2=x0+w;}
+    else{const xo=bx+q.nx*(t/2);y0=by-pw2/2;x0=q.nx<0?xo-dp:xo;w=dp;h=pw2;gx1=gx2=q.nx<0?xo-dp:xo+dp;gy1=y0;gy2=y0+h;}
+    P.push(`<rect x="${f(x0)}" y="${f(y0)}" width="${f(w)}" height="${f(h)}" fill="url(#hatch)" stroke="#2b6cb0" stroke-width="1"/>`);
+    P.push(`<line x1="${f(gx1)}" y1="${f(gy1)}" x2="${f(gx2)}" y2="${f(gy2)}" stroke="#c0392b" stroke-width="2"/>`);});
+  // banches : panneau coloré par jour, numéroté, tiges
+  r.banches.forEach(b=>{const col=colJour(b.jour);const horiz=Math.abs(b.y1-b.y2)<1e-6;
+    let x,y,w,h;
+    if(horiz){x=X(Math.min(b.x1,b.x2));y=Y(b.y1)-t/2;w=Math.abs(b.x2-b.x1)*ech;h=t;}
+    else{x=X(b.x1)-t/2;y=Y(Math.min(b.y1,b.y2));w=t;h=Math.abs(b.y2-b.y1)*ech;}
+    P.push(`<rect x="${f(x)}" y="${f(y)}" width="${f(Math.max(w,2))}" height="${f(Math.max(h,2))}" fill="${col}" stroke="#12203a" stroke-width="0.8"/>`);
+    const mx=x+w/2,my=y+h/2;P.push(`<text x="${f(mx)}" y="${f(my+3)}" font-size="9" font-weight="700" fill="#0a0f1e" text-anchor="middle">${b.idx}</text>`);});
+  // cotes
+  const dimY=MT-26,dimX=ML-30;
+  P.push(`<line x1="${f(X(0))}" y1="${f(dimY)}" x2="${f(X(Lx))}" y2="${f(dimY)}" stroke="#12203a" stroke-width="1"/>`);
+  P.push(`<text x="${f((X(0)+X(Lx))/2)}" y="${f(dimY-5)}" font-size="12" fill="#12203a" text-anchor="middle">${f(Lx)} m</text>`);
+  P.push(`<line x1="${f(dimX)}" y1="${f(Y(0))}" x2="${f(dimX)}" y2="${f(Y(Ly))}" stroke="#12203a" stroke-width="1"/>`);
+  P.push(`<text x="${f(dimX-4)}" y="${f((Y(0)+Y(Ly))/2)}" font-size="12" fill="#12203a" text-anchor="middle" transform="rotate(-90 ${f(dimX-4)} ${f((Y(0)+Y(Ly))/2)})">${f(Ly)} m</text>`);
+  // nord
+  P.push(`<g transform="translate(${f(W-30)},26)"><line x1="0" y1="10" x2="0" y2="-10" stroke="#12203a" stroke-width="1.5"/><path d="M0,-12 L4,-4 L-4,-4 Z" fill="#12203a"/><text x="0" y="22" font-size="10" fill="#12203a" text-anchor="middle">N</text></g>`);
+  // légende + cartouche
+  const ly=Hp+16;let lx=ML;
+  P.push(`<line x1="3" y1="${f(Hp)}" x2="${f(W-3)}" y2="${f(Hp)}" stroke="#12203a" stroke-width="1"/>`);
+  for(let j=1;j<=r.jours;j++){P.push(`<rect x="${f(lx)}" y="${f(ly)}" width="13" height="13" fill="${colJour(j)}" stroke="#12203a" stroke-width="0.6"/><text x="${f(lx+18)}" y="${f(ly+11)}" font-size="11" fill="#12203a">Jour ${j}</text>`);lx+=70;}
+  P.push(`<rect x="${f(lx)}" y="${f(ly)}" width="13" height="13" fill="url(#hatch)" stroke="#2b6cb0" stroke-width="0.6"/><text x="${f(lx+18)}" y="${f(ly+11)}" font-size="11" fill="#12203a">Passerelle</text>`);
+  P.push(`<text x="${f(ML)}" y="${f(ly+38)}" font-size="12" font-weight="700" fill="#12203a">CALEPINAGE / ROTATION DES BANCHES</text>`);
+  P.push(`<text x="${f(ML)}" y="${f(ly+54)}" font-size="10" fill="#4b5563">${f(Lx)} × ${f(Ly)} m · ${r.n} banches · ${r.poses} poses · ${r.jours} jours · ${r.passerelles} passerelles · éch. ~1:${Math.round(1/ech*100)}</text>`);
+  P.push(`<text x="${f(W-6)}" y="${f(ly+54)}" font-size="9" fill="#9aa6bd" text-anchor="end">Conçu et développé par Saïd Oufqir</text>`);
+  P.push('</svg>');return P.join('');
 }
 
 /* ---- réhabilitation site occupé ---- */
@@ -823,16 +874,19 @@ function rMethRot(v,back){
    ${noticeMeth("Longueurs et nombre de banchées <b>exacts</b> (géométrie, coupe à chaque angle). Cadence, temps de rotation et passerelles = réglages à confirmer (Peri, Hussor…).")}
    <div class="card"><h3>Bâtiment & matériel</h3><div class="grid2">${C.map(c=>champM('rot',c[0],c[1],c[2])).join('')}</div>
     <button class="btn block" id="m-go" style="margin-top:12px">Générer le plan de rotation</button></div>
-   ${r?`<div class="card hl"><h3>Plan de rotation</h3>${methSvg(r)}
+   ${r?`<div class="card hl"><h3>Calepinage / plan de rotation des banches</h3>${methSvg(r)}
      <div class="kpis" style="margin-top:12px">
-      <div class="kpi"><div class="v">${r.n}</div><div class="l">banchées (poses)</div></div>
-      <div class="kpi"><div class="v">${r.jours} j</div><div class="l">durée voiles (${r.rot} rot/j)</div></div>
-      <div class="kpi"><div class="v">${nf.format(r.couverture)} m</div><div class="l">couverts / pose</div></div>
-      <div class="kpi"><div class="v">${nf0.format(r.v_beton)} m³</div><div class="l">béton voiles</div></div>
-      <div class="kpi"><div class="v">${r.passerelles}</div><div class="l">passerelles encorbellement</div></div>
-      <div class="kpi"><div class="v">${nf0.format(r.heures)} h</div><div class="l">MO banches</div></div></div>
-     <h3 style="margin-top:14px">Séquence des poses</h3><div style="max-height:260px;overflow:auto"><table class="t"><thead><tr><th>Pose</th><th>Jour</th><th style="text-align:right">Longueur</th></tr></thead><tbody>${r.segs.map(s=>`<tr><td>${s.idx}</td><td>Jour ${s.jour}</td><td style="text-align:right">${nf.format(s.long)} m</td></tr>`).join('')}</tbody></table></div>
-     <p class="muted" style="font-size:12px;margin-top:8px">Linéaire total de voiles ${nf.format(r.lineaire)} m. Découpe en coupant à chaque angle et à chaque longueur de poste. Couleur = jour de coulage.</p></div>`:''}`;
+      <div class="kpi"><div class="v">${r.n}</div><div class="l">banches (panneaux)</div></div>
+      <div class="kpi"><div class="v">${r.poses}</div><div class="l">poses (banchées)</div></div>
+      <div class="kpi"><div class="v">${r.jours} j</div><div class="l">durée (${r.rot} rot/j)</div></div>
+      <div class="kpi"><div class="v">${r.passerelles}</div><div class="l">passerelles</div></div></div></div>
+     <div class="card"><h3>Détail des prestations</h3><ol style="margin:0;padding-left:20px;line-height:1.8">${r.prestations.map(x=>`<li>${esc(x)}</li>`).join('')}</ol></div>
+     <div class="card"><h3>Quantitatif (métré)</h3><table class="t">${r.quant.map(q=>`<tr><td>${esc(q[0])}</td><td style="text-align:right">${fmt(q[1],q[2])}</td></tr>`).join('')}</table></div>
+     <div class="card"><h3>Matériaux & prix</h3><table class="t"><thead><tr><th>Désignation</th><th style="text-align:right">Qté</th><th style="text-align:right">PU</th><th style="text-align:right">Total</th></tr></thead><tbody>
+       ${r.materiaux.map(m=>`<tr><td>${esc(m[0])}</td><td style="text-align:right">${fmt(m[1],m[2])}</td><td style="text-align:right">${eur0(m[3])}</td><td style="text-align:right">${eur0(m[4])}</td></tr>`).join('')}
+       <tr><td colspan="3"><b>Total estimé (gros œuvre voiles)</b></td><td style="text-align:right"><b style="color:var(--c)">${eur0(r.total_eur)}</b></td></tr></tbody></table>
+       <p class="muted" style="font-size:12px;margin-top:6px">Les quantités (banches, ml, béton, coffrage, passerelles) sont calculées sur la géométrie. Le ratio acier (70 kg/m³) et les prix unitaires sont <b>indicatifs, à caler</b> avec ton BET et tes fournisseurs.</p></div>
+     <div class="card"><h3>Séquence des poses</h3><div style="max-height:240px;overflow:auto"><table class="t"><thead><tr><th>Banche</th><th>Pose</th><th>Jour</th><th style="text-align:right">Long.</th></tr></thead><tbody>${r.banches.map(b=>`<tr><td>${b.idx}</td><td>${b.pose}</td><td>Jour ${b.jour}</td><td style="text-align:right">${nf.format(b.long)} m</td></tr>`).join('')}</tbody></table></div></div>`:''}`;
   wireM('rot',v);
   $('#m-go',v).onclick=()=>{$$('[data-mk]',v).forEach(el=>MP.rot[el.dataset.mk]=num(el.value));MR.rot=methRotation(MP.rot);render();};
 }
