@@ -634,7 +634,7 @@ function rEnt(v){
    <div class="card" style="margin-top:12px"><h3>💾 Sauvegarde (fichier)</h3>
      <div class="wrap"><button class="btn sec sm" id="e-exp">⬇️ Exporter</button>
      <label class="btn sec sm" style="display:inline-flex">⬆️ Importer<input type="file" id="e-imp" accept="application/json" hidden></label></div></div>
-   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v3.0 · Conçu et développé par Saïd Oufqir</p>`;
+   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v3.1 · Conçu et développé par Saïd Oufqir</p>`;
   $('#e-save',v).onclick=()=>{Object.assign(e,{nom:$('#e-nom').value,siret:$('#e-siret').value,tel:$('#e-tel').value,adresse:$('#e-adr').value,cp:$('#e-cp').value,ville:$('#e-ville').value,mentions:$('#e-ment').value,coutH:num($('#e-ch').value),fg:num($('#e-fg').value),marge:num($('#e-mg').value),tva:num($('#e-tva').value),seuilCharge:num($('#e-sc').value)});save();toast('Enregistré');};
   $('#cl-save',v).onclick=()=>{DB.cloud.url=cleanUrl($('#cl-url').value);DB.cloud.key=cleanKey($('#cl-key').value);DB.cloud.company=$('#cl-co').value.trim();DB.cloud.auto=$('#cl-auto').checked;save();toast('Clé: '+DB.cloud.key.length+' caractères enregistrés');render();};
   $('#cl-push',v).onclick=()=>{DB.cloud.url=cleanUrl($('#cl-url').value);DB.cloud.key=cleanKey($('#cl-key').value);DB.cloud.company=$('#cl-co').value.trim();cloudPush(false);};
@@ -733,6 +733,40 @@ function methRotation(p){
 }
 const JOUR_PAL=['#4a90d9','#4caf7d','#e0a54a','#9b6bd6','#e57373','#48b0a8','#c98a3a','#7686c4','#6abf69','#d178a8'];
 const colJour=j=>JOUR_PAL[(j-1)%JOUR_PAL.length];
+const _IC=Math.cos(Math.PI/6),_IS=Math.sin(Math.PI/6);
+function iso3dSvg(r){
+  const Lx=r.Lx,Ly=r.Ly,H=Math.max(1,r.haut),lb=r.lb,nbg=r.nbg,rot=r.rot;
+  if(Lx<=0||Ly<=0)return '';
+  const pr=(x,y,z)=>[(x-y)*_IC,(x+y)*_IS-z];
+  const corners=[[0,0,0],[Lx,0,0],[Lx,Ly,0],[0,Ly,0],[0,0,H],[Lx,0,H],[Lx,Ly,H],[0,Ly,H]];
+  let mnx=1e9,mxx=-1e9,mny=1e9,mxy=-1e9;corners.forEach(p=>{const q=pr(p[0],p[1],p[2]);mnx=Math.min(mnx,q[0]);mxx=Math.max(mxx,q[0]);mny=Math.min(mny,q[1]);mxy=Math.max(mxy,q[1]);});
+  const pad=38,ech=600/Math.max(mxx-mnx,mxy-mny),MT=24,LEG=64;
+  const W=(mxx-mnx)*ech+2*pad,Hp=(mxy-mny)*ech+2*pad+MT,Htot=Hp+LEG;
+  const T=(x,y,z)=>{const q=pr(x,y,z);return [(q[0]-mnx)*ech+pad,(q[1]-mny)*ech+pad+MT];};
+  const f=n=>n.toFixed(1);
+  const poly=(ps,fill,st,sw)=>`<polygon points="${ps.map(p=>f(p[0])+','+f(p[1])).join(' ')}" fill="${fill}" stroke="${st||'#12203a'}" stroke-width="${sw||1}" stroke-linejoin="round"/>`;
+  const o=[`<svg viewBox="0 0 ${f(W)} ${f(Htot)}" style="width:100%;max-width:820px;background:#f4f7fb;border:1px solid var(--l);border-radius:10px">`];
+  o.push(`<rect x="3" y="3" width="${f(W-6)}" height="${f(Htot-6)}" fill="none" stroke="#12203a" stroke-width="1.2"/>`);
+  const g=1.2;o.push(poly([T(-g,-g,0),T(Lx+g,-g,0),T(Lx+g,Ly+g,0),T(-g,Ly+g,0)],'#e7edf5','#c3ccda',1));
+  o.push(poly([T(0,0,0),T(0,Ly,0),T(0,Ly,H),T(0,0,H)],'#dfe6f0','#aab4c6',0.8));
+  o.push(poly([T(0,0,0),T(Lx,0,0),T(Lx,0,H),T(0,0,H)],'#e6ecf5','#aab4c6',0.8));
+  let idx=0,nd=1;
+  const face=(ax)=>{const L=ax==='r'?Ly:Lx;for(let u=0;u<L-1e-6;u+=lb){const u2=Math.min(u+lb,L);idx++;const day=Math.floor(Math.floor((idx-1)/nbg)/rot)+1;nd=Math.max(nd,day);
+    const q=ax==='r'?[T(Lx,u,0),T(Lx,u2,0),T(Lx,u2,H),T(Lx,u,H)]:[T(u,Ly,0),T(u2,Ly,0),T(u2,Ly,H),T(u,Ly,H)];
+    o.push(poly(q,colJour(day),'#12203a',0.8));o.push(`<text x="${f((q[0][0]+q[2][0])/2)}" y="${f((q[0][1]+q[2][1])/2+3)}" font-size="8.5" font-weight="700" fill="#0a0f1e" text-anchor="middle">${idx}</text>`);}};
+  face('r');face('b');
+  o.push(poly([T(0,0,H),T(Lx,0,H),T(Lx,Ly,H),T(0,Ly,H)],'#cfd9e8','#12203a',1));
+  [[Lx,0],[Lx,Ly],[0,Ly]].forEach(c=>o.push(`<line x1="${f(T(c[0],c[1],0)[0])}" y1="${f(T(c[0],c[1],0)[1])}" x2="${f(T(c[0],c[1],H)[0])}" y2="${f(T(c[0],c[1],H)[1])}" stroke="#12203a" stroke-width="1"/>`));
+  const gx=Lx+4,gy=Ly+4,GH=H+8;
+  o.push(`<line x1="${f(T(gx,gy,0)[0])}" y1="${f(T(gx,gy,0)[1])}" x2="${f(T(gx,gy,GH)[0])}" y2="${f(T(gx,gy,GH)[1])}" stroke="#c98a3a" stroke-width="2.2"/>`);
+  o.push(`<line x1="${f(T(gx,gy,GH)[0])}" y1="${f(T(gx,gy,GH)[1])}" x2="${f(T(Lx/2,Ly/2,GH)[0])}" y2="${f(T(Lx/2,Ly/2,GH)[1])}" stroke="#c98a3a" stroke-width="1.8"/>`);
+  o.push(`<circle cx="${f(T(gx,gy,0)[0])}" cy="${f(T(gx,gy,0)[1])}" r="4" fill="#c98a3a"/><text x="${f(T(gx,gy,GH)[0])}" y="${f(T(gx,gy,GH)[1]-6)}" font-size="9" font-weight="700" fill="#c98a3a" text-anchor="middle">GRUE</text>`);
+  o.push(`<line x1="3" y1="${f(Hp)}" x2="${f(W-3)}" y2="${f(Hp)}" stroke="#12203a" stroke-width="1"/>`);
+  let lx=pad;for(let j=1;j<=nd;j++){o.push(`<rect x="${f(lx)}" y="${f(Hp+12)}" width="12" height="12" fill="${colJour(j)}" stroke="#12203a" stroke-width="0.6"/><text x="${f(lx+17)}" y="${f(Hp+22)}" font-size="11" fill="#12203a">Jour ${j}</text>`);lx+=66;}
+  o.push(`<text x="${f(pad)}" y="${f(Hp+44)}" font-size="12" font-weight="700" fill="#12203a">CALEPINAGE DES BANCHES — VUE 3D</text>`);
+  o.push(`<text x="${f(W-6)}" y="${f(Hp+44)}" font-size="9" fill="#9aa6bd" text-anchor="end">Conçu et développé par Saïd Oufqir</text>`);
+  o.push('</svg>');return o.join('');
+}
 function methSvg(r){
   const Lx=r.Lx,Ly=r.Ly;if(Lx<=0||Ly<=0)return '<p class="muted">Renseigne des dimensions valides.</p>';
   const ech=640/Math.max(Lx,Ly),ML=74,MT=74,MR=44,MB=34,LEG=86;
@@ -924,7 +958,8 @@ function rMethRot(v,back){
    ${noticeMeth("Longueurs et nombre de banchées <b>exacts</b> (géométrie, coupe à chaque angle). Cadence, temps de rotation et passerelles = réglages à confirmer (Peri, Hussor…).")}
    <div class="card"><h3>Bâtiment & matériel</h3><div class="grid2">${C.map(c=>champM('rot',c[0],c[1],c[2])).join('')}</div>
     <button class="btn block" id="m-go" style="margin-top:12px">Générer le plan de rotation</button></div>
-   ${r?`<div class="card hl"><h3>Calepinage / plan de rotation des banches</h3>${methSvg(r)}
+   ${r?`<div class="card hl"><h3>Vue 3D du calepinage</h3>${iso3dSvg(r)}<p class="muted" style="font-size:12px;margin-top:6px">Vue isométrique : banches sur les faces visibles. Le plan 2D ci-dessous reste le document complet (toutes faces + refends).</p></div>
+   <div class="card hl"><h3>Calepinage / plan de rotation des banches (2D)</h3>${methSvg(r)}
      <div class="kpis" style="margin-top:12px">
       <div class="kpi"><div class="v">${r.n}</div><div class="l">banches (panneaux)</div></div>
       <div class="kpi"><div class="v">${r.poses}</div><div class="l">poses (banchées)</div></div>
