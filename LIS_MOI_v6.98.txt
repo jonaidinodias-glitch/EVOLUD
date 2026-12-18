@@ -1,0 +1,20 @@
+Évolud v6.98 – fait par Saïd (18/12/2026) – base : v6.97.2
+
+1) 📐 BUDGET PAR SCÉNARIO (nouveau module bpuscen.js, lecture seule) – bouton 📐 dans l'en-tête ou #/budget
+ - Source : lignes des bons de commande Gamma (faits après les VTE), scénario commandé ; logements annulés exclus.
+ - Réalité par scénario : nb de logements, montant moyen / mini / maxi par logement ; chaque ligne BPU par lot avec
+   quantité MOYENNE par logement sur TOUS les logements du scénario (sans la tâche = 0, la ligne reste avec sa petite moyenne),
+   % de logements concernés, PU moyen, € moyen par logement.
+ - Tableau croisé : lignes BPU × scénarios (quantité moyenne par logement).
+ - Projection / budget : nombre de logements prévus par scénario (vide = comme cette année) + évolution globale en % ;
+   budget total, par lot et par ligne BPU = hypothèse de vente. Réglages gardés sur l'appareil.
+ - Export Excel (.csv) : détail, tableau croisé et projection.
+2) 🗺️ PLAN DYNAMIQUE (planlive.js 1.3) : « ✅ GO : pas d'amiante au diag », emplacements de l'amiante (sondages positifs du diag :
+   pièce – matériau), bouton « 📄 Ouvrir le diag amiante » (Drive) ou « Diag dans la fiche du logement ».
+
+FICHIERS : bpuscen.js (nouveau), planlive.js, index.html (+ <script src="bpuscen.js">), sw.js (cache evolud-v698).
+TESTÉ : syntaxe ; Chrome automatisé sur page d'essai (fausses données) : moyennes vérifiées à la main (sc. 13 : soufflage 50 m²,
+        garde-corps 0,5 u / 50 % ; 675 €/logt), annulé exclu, projection 7 350 €, export Excel, fiche amiante + lien diag, 0 erreur.
+PAS TESTÉ : sur les vraies données Gamma d'Évolud (structure des lignes de bon de commande lue dans le code, à confirmer).
+EN CAS DE PROBLÈME : remettre index.html et sw.js de la v6.97.2.
+Conçu et développé par Saïd OUFQIR.

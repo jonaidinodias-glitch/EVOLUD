@@ -13,10 +13,10 @@
 (function () {
   'use strict';
   if (window.EvoludPlan) return;
-  var VERSION = 'planlive-1.2 (Évolud v6.97.2)';
+  var VERSION = 'planlive-1.3 (Évolud v6.98)';
   var ENT = { BBNE: '#2f6fd1', GDS: '#2fa866', ISOWECK: '#f0a020' };
   var AMC = { am: '#d93a2f', compl: '#f0a020', ok: '#2fa866', nd: '#9aa3ad' };
-  var AML = { am: '☣️ Amiante au diag', compl: '🟠 Diag complémentaire à demander', ok: '🟢 Diag sans amiante', nd: '⚪ Pas de diag' };
+  var AML = { am: '☣️ Amiante au diag', compl: '🟠 Diag complémentaire à demander', ok: '✅ GO : pas d\'amiante au diag', nd: '⚪ Pas de diag' };
   var FINIS = { terminee: 1, gamma: 1, annulee: 1, fait: 1, faite: 1 };
   var EN_COURS = { en_cours: 1, encours: 1, demarree: 1, commencee: 1 };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -84,6 +84,13 @@
   function pop(e) {
     var h = '<div class="pl-pop"><b>UG ' + esc(e.ug) + '</b><br>' + esc(e.a) + (e.v ? ', ' + esc(e.v) : '') + (e.sc ? '<br><small>Scénario ' + esc(e.sc) + '</small>' : '') +
       '<div class="pl-am" style="background:' + AMC[e.am] + '">' + AML[e.am] + '</div>';
+    // v1.3 : où est l'amiante (sondages positifs du diag) + diag consultable
+    var r = null; try { r = window.EvoludDiagTaches ? EvoludDiagTaches.resOf(e.ug) : null; } catch (er) { }
+    var pos = ((r && r.S) || []).filter(function (x) { return x && x[4]; }).map(function (x) { return (x[0] || 'zone') + (x[3] ? ' – ' + x[3] : x[2] ? ' – ' + x[2] : ''); });
+    if (pos.length) h += '<div class="pl-r" style="margin-top:4px">☣️ Amiante : ' + pos.slice(0, 8).map(esc).join(' · ') + (pos.length > 8 ? ' (+' + (pos.length - 8) + ')' : '') + '</div>';
+    else if (e.am === 'am') h += '<div class="pl-r" style="margin-top:4px">☣️ Amiante signalée : voir l\'emplacement dans le diag</div>';
+    if (r && r.url) h += '<a class="pl-dg" target="_blank" rel="noopener" href="' + esc(r.url) + '">📄 Ouvrir le diag amiante</a>';
+    else if (r) h += '<a class="pl-dg" href="#/logement/' + encodeURIComponent(e.ug) + '">📄 Diag dans la fiche du logement</a>';
     if (e.it.length) h += '<div style="margin-top:6px">' + e.it.map(function (x) {
       return '<div class="pl-t"><i style="background:' + entCoul(x.ent) + '"></i><b>' + esc(x.ent) + '</b> · ' + esc(x.prest) + (x.h ? ' · ' + esc(x.h) : '') + (x.qui ? ' · ' + esc(x.qui) : '') +
         (x.fait ? ' <span class="pl-ok">✔ fait</span>' : x.cours ? ' <span class="pl-c">en cours</span>' : '') +
@@ -147,7 +154,7 @@
       if (j) { var n = +j.dataset.j; S.jour = n ? iso(new Date(new Date(S.jour + 'T12:00').getTime() + n * 864e5)) : iso(new Date()); document.getElementById('plJour').value = S.jour; S.cadre = 0; dessiner(); }
       else if (u) { ev.preventDefault(); aller(u.dataset.ug); }
       else if (ev.target.id === 'plX' || ev.target === d) fermer();
-      else if (ev.target.closest('.pl-bt a[href^="#/logement"]')) fermer();
+      else if (ev.target.closest('a[href^="#/logement"]')) fermer();
     });
     document.getElementById('plJour').onchange = function (e) { if (e.target.value) { S.jour = e.target.value; S.cadre = 0; dessiner(); } };
     vue.onchange = function () { S.vue = vue.value; S.cadre = 0; dessiner(); };
@@ -194,6 +201,7 @@
     '.pl-m em{position:absolute;top:40px;left:50%;transform:translateX(-50%);white-space:nowrap;font-style:normal;font-size:11px;font-weight:700;background:#fff;color:#14202e;border-radius:8px;padding:1px 6px;box-shadow:0 1px 4px rgba(0,0,0,.25)}' +
     '.pl-m.al{animation:plAl 1s infinite}.pl-m.fini{opacity:.55}@keyframes plAl{0%,100%{box-shadow:0 0 0 0 rgba(217,58,47,.9)}50%{box-shadow:0 0 0 14px rgba(217,58,47,0)}}' +
     '.pl-pop{font-size:13.5px}.pl-am{color:#fff;border-radius:8px;padding:3px 8px;margin-top:6px;font-weight:700}.pl-t{border-top:1px solid #eee;padding:5px 0}.pl-r{color:#b3261e;font-weight:700}.pl-o{color:#8a5a00;font-weight:700}.pl-ok{color:#2f7d4f;font-weight:700}.pl-c{color:#2f6fd1;font-weight:700}' +
+    '.pl-dg{display:block;margin-top:6px;text-align:center;background:#fff;border:2px solid #1F3864;color:#1F3864!important;border-radius:8px;padding:8px;font-weight:700;text-decoration:none}' +
     '.pl-bt{display:flex;gap:6px;margin-top:6px}.pl-bt a{flex:1;text-align:center;background:#1F3864;color:#fff!important;border-radius:8px;padding:9px 6px;text-decoration:none;font-weight:700}' +
     '.pl-fab{position:fixed;left:14px;bottom:calc(134px + env(safe-area-inset-bottom));width:52px;height:52px;border-radius:50%;border:0;background:#1F3864;color:#fff;font-size:24px;box-shadow:0 4px 14px rgba(0,0,0,.3);z-index:900}' +
     'body.pl-on .pl-fab{display:none}#plFab{bottom:calc(194px + env(safe-area-inset-bottom))}@media (prefers-reduced-motion:reduce){.pl-m.al{animation:none;outline:4px solid #d93a2f}}' +
