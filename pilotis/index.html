@@ -189,7 +189,7 @@ let DB=load();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(DB));}catch(e){toast('Mémoire pleine — exporte une sauvegarde');}cloudAuto();}
 /* ---------- Cloud entreprise (Supabase) — optionnel, local-first ---------- */
 function cloudOn(){return DB.cloud&&DB.cloud.url&&DB.cloud.key&&DB.cloud.company;}
-function cloudHeaders(){const k=DB.cloud.key;const h={'apikey':k,'Content-Type':'application/json'};if(/^eyJ/.test(k))h['Authorization']='Bearer '+k;return h;}
+function cloudHeaders(){const k=DB.cloud.key;return {'apikey':k,'Authorization':'Bearer '+k,'Content-Type':'application/json'};}
 function cloudPayload(){const c={...DB};return JSON.stringify({company:DB.cloud.company,data:c,updated_at:new Date().toISOString()});}
 async function cloudPush(silent){
   if(!cloudOn()){if(!silent)toast('Configure le cloud d\'abord');return false;}
@@ -627,7 +627,7 @@ function rEnt(v){
    <div class="card" style="margin-top:12px"><h3>💾 Sauvegarde (fichier)</h3>
      <div class="wrap"><button class="btn sec sm" id="e-exp">⬇️ Exporter</button>
      <label class="btn sec sm" style="display:inline-flex">⬆️ Importer<input type="file" id="e-imp" accept="application/json" hidden></label></div></div>
-   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v2.5 · Conçu et développé par Saïd Oufqir</p>`;
+   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v2.6 · Conçu et développé par Saïd Oufqir</p>`;
   $('#e-save',v).onclick=()=>{Object.assign(e,{nom:$('#e-nom').value,siret:$('#e-siret').value,tel:$('#e-tel').value,adresse:$('#e-adr').value,cp:$('#e-cp').value,ville:$('#e-ville').value,mentions:$('#e-ment').value,coutH:num($('#e-ch').value),fg:num($('#e-fg').value),marge:num($('#e-mg').value),tva:num($('#e-tva').value),seuilCharge:num($('#e-sc').value)});save();toast('Enregistré');};
   $('#cl-save',v).onclick=()=>{DB.cloud.url=$('#cl-url').value.trim();DB.cloud.key=$('#cl-key').value.trim();DB.cloud.company=$('#cl-co').value.trim();DB.cloud.auto=$('#cl-auto').checked;save();toast('Cloud enregistré');render();};
   $('#cl-push',v).onclick=()=>{DB.cloud.url=$('#cl-url').value.trim();DB.cloud.key=$('#cl-key').value.trim();DB.cloud.company=$('#cl-co').value.trim();cloudPush(false);};
