@@ -99,7 +99,7 @@ dialog::backdrop{background:rgba(5,8,16,.6)}
 <div id="login">
   <div class="box">
     <h1>PILOTIS</h1>
-    <div class="eb">Devis · Chantiers · Appels d'offres</div>
+    <div class="eb">Devis · Chantiers · Appels d'offres · Méthodes</div>
     <label for="lu">Identifiant</label>
     <input id="lu" autocomplete="username" autocapitalize="none" spellcheck="false">
     <label for="lp">Mot de passe</label>
@@ -124,6 +124,7 @@ dialog::backdrop{background:rgba(5,8,16,.6)}
   <button data-go="ao"><span class="ic">🎯</span>Appels d'offres</button>
   <button data-go="devis"><span class="ic">📄</span>Devis</button>
   <button data-go="chantiers"><span class="ic">🏗️</span>Chantiers</button>
+  <button data-go="methode"><span class="ic">📐</span>Méthodes</button>
   <button data-go="entreprise"><span class="ic">⚙️</span>Réglages</button>
 </nav>
 
@@ -234,7 +235,7 @@ function detecteDPGF(feuilles){
 
 /* ---------- navigation ---------- */
 let TAB='accueil';
-const TITRES={accueil:'Accueil',ao:'Appels d\'offres',devis:'Devis',chantiers:'Chantiers',entreprise:'Réglages'};
+const TITRES={accueil:'Accueil',ao:'Appels d\'offres',devis:'Devis',chantiers:'Chantiers',methode:'Bureau des méthodes',entreprise:'Réglages'};
 function go(t){TAB=t;$$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.go===t));$('#title').textContent=TITRES[t];render();window.scrollTo(0,0);}
 $$('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.go));
 
@@ -243,6 +244,7 @@ function render(){const v=$('#view');$('#fab').classList.add('hide');
   if(TAB==='ao')return rAO(v);
   if(TAB==='devis')return rDevis(v);
   if(TAB==='chantiers')return rChantiers(v);
+  if(TAB==='methode')return rMethode(v);
   if(TAB==='entreprise')return rEnt(v);
 }
 
@@ -259,6 +261,11 @@ function rAccueil(v){
   const dv=DB.affaires.flatMap(a=>(a.devis||[]).map(d=>({...d,_a:a})));
   const signe=dv.filter(d=>d.statut==='Accepté').reduce((s,d)=>s+devTTC(d),0);
   const aoGo=DB.ao.filter(a=>a.decision==='GO').length;
+  const facts=DB.affaires.flatMap(a=>a.factures||[]);
+  const facture=facts.reduce((s,f)=>s+num(f.ttc),0);
+  const encaisse=facts.filter(f=>f.statut==='Payée').reduce((s,f)=>s+num(f.ttc),0);
+  const retard=facts.filter(f=>f.statut!=='Payée'&&f.echeance&&f.echeance<today());
+  const reste=Math.max(0,signe-facture);
   v.innerHTML=`<div class="eb">Centre de commandement</div><h1>Bonjour 👋</h1>
    <div class="kpis">
      <div class="kpi"><div class="v">${eur0(signe)}</div><div class="l">CA signé</div></div>
@@ -266,11 +273,21 @@ function rAccueil(v){
      <div class="kpi"><div class="v">${dv.length}</div><div class="l">Devis</div></div>
      <div class="kpi"><div class="v">${aoGo}</div><div class="l">AO en GO</div></div>
    </div>
+   <div class="card"><h3>💶 Cockpit financier</h3>
+     <div class="kpis">
+       <div class="kpi"><div class="v">${eur0(reste)}</div><div class="l">Reste à facturer</div></div>
+       <div class="kpi"><div class="v">${eur0(encaisse)}</div><div class="l">Encaissé</div></div>
+       <div class="kpi"><div class="v">${eur0(facture)}</div><div class="l">Facturé</div></div>
+       <div class="kpi"><div class="v" style="${retard.length?'color:var(--nogo)':''}">${retard.length}</div><div class="l">Factures en retard</div></div>
+     </div>
+     <p class="muted" style="font-size:12px;margin-top:8px">Factures gérées dans chaque chantier (onglet 🏗️). Devis acceptés = CA signé.</p>
+   </div>
    <div class="card"><h3>Que veux-tu faire ?</h3>
      <div class="wrap">
        <button class="btn" data-g="ao">🎯 Analyser un appel d'offres</button>
        <button class="btn sec" data-g="devis">📄 Faire un devis</button>
        <button class="btn sec" data-g="chantiers">🏗️ Suivre un chantier</button>
+       <button class="btn sec" data-g="methode">📐 Bureau des méthodes</button>
      </div>
      <p class="note" style="margin-top:12px">Dépose un DCE (PDF, Word ou Excel) dans « Appels d'offres » : PILOTIS le lit directement sur ton téléphone, détecte la DPGF et t'aide à chiffrer et décider GO / NO-GO.</p>
    </div>`;
@@ -480,14 +497,23 @@ function nouvelleAffaire(cb){
    <div class="grid2"><div><label class="f">Client</label><input class="i" id="c-c"></div><div><label class="f">Ville</label><input class="i" id="c-v"></div></div>`,
   [{t:'Créer',cls:'',fn:()=>{a.nom=$('#c-n').value||'Sans nom';a.client=$('#c-c').value;a.ville=$('#c-v').value;DB.affaires.unshift(a);save();closeDlg();if(cb)cb(a);else ouvrirAffaire(a.id);}}]);
 }
+function devAcceptesTTC(a){return (a.devis||[]).filter(d=>d.statut==='Accepté').reduce((s,d)=>s+devTTC(d),0);}
 function ouvrirAffaire(id){
   const a=DB.affaires.find(x=>x.id===id);if(!a)return;
-  a.pointages=a.pointages||[];a.notes=a.notes||[];
+  a.pointages=a.pointages||[];a.notes=a.notes||[];a.factures=a.factures||[];
   const totH=a.pointages.reduce((s,p)=>s+num(p.h),0);
+  const signeA=devAcceptesTTC(a), factTot=a.factures.reduce((s,f)=>s+num(f.ttc),0), reste=Math.max(0,signeA-factTot);
+  const fpill=f=>{const s=f.statut||'Émise';if(s!=='Payée'&&f.echeance&&f.echeance<today())return '<span class="pill p-nogo">En retard</span>';return s==='Payée'?'<span class="pill p-go">Payée</span>':'<span class="pill p-rev">Émise</span>';};
   openDlg(a.nom||'Chantier',`
     <div class="card" style="background:#0c1526"><b>${esc(a.client||'—')}</b> ${a.ville?'· '+esc(a.ville):''}
       <div style="margin-top:10px"><label class="f">Avancement : <span id="avv">${a.avancement||0}</span>%</label>
       <input type="range" min="0" max="100" value="${a.avancement||0}" id="av" style="width:100%"></div></div>
+    <div class="card" style="background:#0c1526"><h3 style="margin:0 0 8px">💶 Factures</h3>
+      <div class="muted" style="font-size:13px;margin-bottom:8px">Signé (devis acceptés) <b style="color:var(--c)">${eur0(signeA)}</b> · facturé ${eur0(factTot)} · reste <b>${eur0(reste)}</b></div>
+      <div class="grid3"><select class="i" id="f-t"><option>Acompte</option><option>Avancement</option><option>Solde</option></select>
+      <input class="i" type="number" id="f-m" placeholder="Montant TTC €" value="${signeA?Math.round(signeA*0.3):''}"><input class="i" type="date" id="f-e" value="${new Date(Date.now()+30*864e5).toISOString().slice(0,10)}"></div>
+      <button class="btn sm" id="f-add" style="margin-top:8px">+ Émettre la facture</button>
+      <div style="margin-top:8px">${a.factures.map((f,i)=>`<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--l);font-size:13px"><span>${esc(f.type||'Facture')} · <b>${eur0(num(f.ttc))}</b> ${fpill(f)}<br><span class="muted">éch. ${frd(f.echeance)}</span></span><span><button class="btn sec sm" data-fp="${i}">${(f.statut||'Émise')!=='Payée'?'Payée ✓':'Rouvrir'}</button> <button class="btn bad sm" data-fd="${i}">✕</button></span></div>`).join('')||'<span class="muted">Aucune facture.</span>'}</div></div>
     <div class="card" style="background:#0c1526"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Pointage (${totH} h)</h3></div>
       <div class="grid3" style="margin-top:8px"><input class="i" type="date" id="p-d" value="${today()}"><input class="i" id="p-w" placeholder="Qui"><input class="i" type="number" id="p-h" value="7" placeholder="h"></div>
       <button class="btn sm" id="p-add" style="margin-top:8px">+ Pointer</button>
@@ -500,6 +526,9 @@ function ouvrirAffaire(id){
   $('#av').oninput=e=>{$('#avv').textContent=e.target.value;a.avancement=+e.target.value;save();};
   $('#p-add').onclick=()=>{a.pointages.unshift({date:$('#p-d').value,who:$('#p-w').value,h:num($('#p-h').value)});save();ouvrirAffaire(id);};
   $('#n-add').onclick=()=>{if($('#n-t').value.trim()){a.notes.unshift({date:today(),txt:$('#n-t').value});save();ouvrirAffaire(id);}};
+  $('#f-add').onclick=()=>{const m=num($('#f-m').value);if(m<=0){toast('Montant ?');return;}a.factures.unshift({type:$('#f-t').value,ttc:m,date:today(),echeance:$('#f-e').value,statut:'Émise'});save();ouvrirAffaire(id);};
+  $$('[data-fp]').forEach(b=>b.onclick=()=>{const f=a.factures[+b.dataset.fp];f.statut=(f.statut||'Émise')==='Payée'?'Émise':'Payée';save();ouvrirAffaire(id);});
+  $$('[data-fd]').forEach(b=>b.onclick=()=>{a.factures.splice(+b.dataset.fd,1);save();ouvrirAffaire(id);});
 }
 
 /* ================= RÉGLAGES ================= */
@@ -523,11 +552,268 @@ function rEnt(v){
      <div class="wrap"><button class="btn sec sm" id="e-exp">⬇️ Exporter</button>
      <label class="btn sec sm" style="display:inline-flex">⬆️ Importer<input type="file" id="e-imp" accept="application/json" hidden></label>
      <button class="btn sec sm" id="e-pwd">🔒 Mot de passe</button></div></div>
-   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web · données sur cet appareil · Conçu et développé par Saïd Oufqir</p>`;
+   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v2.0 · données sur cet appareil · Conçu et développé par Saïd Oufqir</p>`;
   $('#e-save',v).onclick=()=>{Object.assign(e,{nom:$('#e-nom').value,siret:$('#e-siret').value,tel:$('#e-tel').value,adresse:$('#e-adr').value,cp:$('#e-cp').value,ville:$('#e-ville').value,mentions:$('#e-ment').value,coutH:num($('#e-ch').value),fg:num($('#e-fg').value),marge:num($('#e-mg').value),tva:num($('#e-tva').value),seuilCharge:num($('#e-sc').value)});save();toast('Enregistré');};
   $('#e-exp',v).onclick=()=>{const b=new Blob([JSON.stringify(DB,null,2)],{type:'application/json'});const u=URL.createObjectURL(b);const x=document.createElement('a');x.href=u;x.download='pilotis_sauvegarde_'+today()+'.json';x.click();};
   $('#e-imp',v).onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const o=JSON.parse(r.result);if(!o.ent)throw 0;if(confirm('Remplacer toutes les données ?')){DB=o;save();render();toast('Importé');}}catch(e){toast('Fichier invalide');}};r.readAsText(f);};
   $('#e-pwd',v).onclick=()=>{openDlg('Identifiant & mot de passe',`<label class="f">Identifiant</label><input class="i" id="u-l" value="${esc(DB.user.login)}"><label class="f">Mot de passe</label><input class="i" id="u-p" value="${esc(DB.user.pwd)}">`,[{t:'Enregistrer',cls:'',fn:()=>{DB.user.login=$('#u-l').value||'admin';DB.user.pwd=$('#u-p').value||'pilotis';save();closeDlg();toast('Mis à jour');}}]);};
+}
+
+/* ================================================================
+   BUREAU DES MÉTHODES — logique portée du moteur NEXUS (Python)
+   Volumes/débits exacts ; ratios & cadences = valeurs de référence
+   à confirmer (BET, fournisseurs, équipes). Rien n'est inventé.
+   ================================================================ */
+const fmt=(n,u)=>{const v=(u==='kg'||u==='u'||Math.abs(n)>=100)?nf0.format(n):nf.format(n);return v+' '+u;};
+let MSUB='hub';
+const MP={
+  comp:{lineaire:200,hauteur:2.7,ep_voile:0.18,surface_plancher:300,niveaux:1,ep_plancher:0.20,
+    acier_voile:70,acier_plancher:90,acier_chainage:120,section_chainage:0.04,blocs_m2:10,mortier_m2:0.02,
+    cadence_banches:60,cadence_maco:15,cadence_plancher:80,prix_beton:140,prix_acier:1.5,prix_coffrage:45,
+    prix_bloc:1.8,prix_etaiement:6,h_coffrage:0.7,h_maco:1.0,h_plancher:0.25,taux_h:40,long_banche:2.4},
+  rot:{Lx:30,Ly:15,refends:2,hauteur:2.7,ep_voile:0.18,long_banche:2.4,nb_banches:10,rotations_jour:2,espacement_passerelle:2.4,temps_rotation:3.5},
+  reha:{nb_logements:60,vacants:4,nb_equipes:4,duree_logement:25,jours_sem:5,relogement:1},
+  cvc:{t:3,nb:1,surf:70,w_m2:50},
+  grue:{Lx:30,Ly:15,charge:2.5,reach:0},
+  mat:{}
+};
+const MR={comp:null,rot:null,reha:null,cvc:null,grue:null,mat:null};
+
+/* ---- comparateur voiles béton / maçonnerie ---- */
+function methCalcul(p){
+  const n=Math.max(1,Math.floor(num(p.niveaux))), lin=num(p.lineaire), haut=num(p.hauteur), surf=num(p.surface_plancher), taux=num(p.taux_h);
+  const v_plancher=surf*num(p.ep_plancher)*n, acier_plancher=v_plancher*num(p.acier_plancher), h_plancher=surf*n*num(p.h_plancher), etaiement=surf*n;
+  // Solution A : voiles béton banché
+  const v_voiles=lin*haut*num(p.ep_voile)*n, s_coffrage=lin*haut*2*n, acier_voiles=v_voiles*num(p.acier_voile), h_coffrage=s_coffrage*num(p.h_coffrage);
+  const beton_A=v_voiles+v_plancher, acier_A=acier_voiles+acier_plancher, nb_banches=Math.ceil(lin/Math.max(0.1,num(p.long_banche)));
+  const jours_voiles=(lin*n)/Math.max(0.1,num(p.cadence_banches)), jours_plancher=(surf*n)/Math.max(0.1,num(p.cadence_plancher));
+  const mo_A=h_coffrage+h_plancher;
+  const cout_A={"Béton":beton_A*num(p.prix_beton),"Acier":acier_A*num(p.prix_acier),"Coffrage":s_coffrage*num(p.prix_coffrage),"Étaiement":etaiement*num(p.prix_etaiement),"Main-d'œuvre":mo_A*taux};
+  const sol_A={nom:"Voiles béton banché",quant:[["Béton",beton_A,"m³"],["Acier",acier_A,"kg"],["Coffrage",s_coffrage,"m²"],["Étaiement",etaiement,"m²"],["Banches",nb_banches,"u"]],
+    cout:cout_A,total:Object.values(cout_A).reduce((s,x)=>s+x,0),mo_h:mo_A,delai_j:jours_voiles+jours_plancher};
+  // Solution B : maçonnerie de blocs
+  const s_murs=lin*haut*n, blocs=s_murs*num(p.blocs_m2), mortier=s_murs*num(p.mortier_m2), v_chainage=lin*n*num(p.section_chainage), acier_chainage=v_chainage*num(p.acier_chainage);
+  const beton_B=v_plancher+v_chainage, acier_B=acier_plancher+acier_chainage, h_maco=s_murs*num(p.h_maco), jours_murs=s_murs/Math.max(0.1,num(p.cadence_maco)), mo_B=h_maco+h_plancher;
+  const cout_B={"Blocs béton":blocs*num(p.prix_bloc),"Béton (planchers + chaînages)":beton_B*num(p.prix_beton),"Acier":acier_B*num(p.prix_acier),"Étaiement":etaiement*num(p.prix_etaiement),"Main-d'œuvre":mo_B*taux};
+  const sol_B={nom:"Maçonnerie de blocs",quant:[["Blocs",blocs,"u"],["Béton",beton_B,"m³"],["Acier",acier_B,"kg"],["Mortier",mortier,"m³"],["Étaiement",etaiement,"m²"]],
+    cout:cout_B,total:Object.values(cout_B).reduce((s,x)=>s+x,0),mo_h:mo_B,delai_j:jours_murs+jours_plancher};
+  const gagnant=sol_A.total<=sol_B.total?sol_A:sol_B;
+  return {A:sol_A,B:sol_B,gagnant:gagnant.nom,ecart:Math.abs(sol_A.total-sol_B.total),ecart_pct:Math.abs(sol_A.total-sol_B.total)/Math.max(1,Math.min(sol_A.total,sol_B.total))*100};
+}
+
+/* ---- rotation des banches ---- */
+function methCut(points,L){
+  const segs=[];let seg_start=points[0],into=0.0;
+  for(let j=1;j<points.length;j++){
+    const ax=points[j-1][0],ay=points[j-1][1],bx=points[j][0],by=points[j][1];
+    const dx=bx-ax,dy=by-ay,d=Math.hypot(dx,dy);if(d===0)continue;
+    const ux=dx/d,uy=dy/d;let done=0.0;
+    while(done<d-1e-9){
+      const avance=Math.min(L-into,d-done);done+=avance;into+=avance;
+      const cx=ax+ux*done,cy=ay+uy*done;
+      if(into>=L-1e-9||done>=d-1e-9){segs.push([seg_start[0],seg_start[1],cx,cy,into]);seg_start=[cx,cy];into=0.0;}
+    }
+  }
+  return segs;
+}
+function methRotation(p){
+  const Lx=num(p.Lx),Ly=num(p.Ly),nref=Math.max(0,Math.floor(num(p.refends)));
+  const couverture=Math.max(0.1,num(p.nb_banches)*num(p.long_banche)), rot=Math.max(1,Math.round(num(p.rotations_jour)));
+  const perim=[[0,0],[Lx,0],[Lx,Ly],[0,Ly],[0,0]];let segs=methCut(perim,couverture);
+  for(let k=1;k<=nref;k++){const x=Lx*k/(nref+1);segs=segs.concat(methCut([[x,0],[x,Ly]],couverture));}
+  const lineaire=2*(Lx+Ly)+nref*Ly, nn=segs.length, jours=nn?Math.ceil(nn/rot):0;
+  const v_beton=lineaire*num(p.hauteur)*num(p.ep_voile), passerelles=lineaire?Math.ceil(lineaire/Math.max(0.1,num(p.espacement_passerelle))):0, heures=nn*num(p.temps_rotation);
+  const out=segs.map((s,i)=>({idx:i+1,x1:s[0],y1:s[1],x2:s[2],y2:s[3],long:s[4],jour:Math.floor(i/rot)+1}));
+  return {segs:out,Lx,Ly,n:nn,jours,rot,couverture,lineaire,v_beton,passerelles,heures};
+}
+const colJour=j=>`hsl(${(j*47)%360},62%,58%)`;
+function methSvg(r){
+  const Lx=r.Lx,Ly=r.Ly;if(Lx<=0||Ly<=0)return '<p class="muted">Renseigne des dimensions valides.</p>';
+  const ech=620/Math.max(Lx,Ly),m=36,top=20,W=Lx*ech+2*m,H=Ly*ech+2*m+top;
+  const X=x=>m+x*ech,Y=y=>top+m+y*ech;const P=[];
+  P.push(`<svg viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" style="width:100%;max-width:760px;background:#07111b;border:1px solid var(--l);border-radius:10px">`);
+  P.push(`<rect x="${X(0).toFixed(0)}" y="${Y(0).toFixed(0)}" width="${(Lx*ech).toFixed(0)}" height="${(Ly*ech).toFixed(0)}" fill="none" stroke="#223247" stroke-dasharray="4 4"/>`);
+  r.segs.forEach(s=>{const col=colJour(s.jour),mx=(X(s.x1)+X(s.x2))/2,my=(Y(s.y1)+Y(s.y2))/2;
+    P.push(`<line x1="${X(s.x1).toFixed(0)}" y1="${Y(s.y1).toFixed(0)}" x2="${X(s.x2).toFixed(0)}" y2="${Y(s.y2).toFixed(0)}" stroke="${col}" stroke-width="5" stroke-linecap="round"/>`);
+    P.push(`<circle cx="${mx.toFixed(0)}" cy="${my.toFixed(0)}" r="8" fill="#07111b" stroke="${col}" stroke-width="1.5"/><text x="${mx.toFixed(0)}" y="${(my+3).toFixed(0)}" font-size="9" fill="#e8f1f8" text-anchor="middle">${s.idx}</text>`);});
+  const lx=X(0);const leg=[];for(let j=1;j<=r.jours;j++){leg.push(`<rect x="${(lx+(j-1)*58).toFixed(0)}" y="2" width="12" height="12" rx="2" fill="${colJour(j)}"/><text x="${(lx+(j-1)*58+17).toFixed(0)}" y="12" font-size="11" fill="#8aa2b8">Jour ${j}</text>`);}
+  P.push(leg.join(''));P.push('</svg>');return P.join('');
+}
+
+/* ---- réhabilitation site occupé ---- */
+const CORPS_ETAT=[["Installation / protections (site occupé)",1],["Curage / dépose",2],["Désamiantage si repéré (SS4)",3],["Gros œuvre : reprises, réservations, scellements",2],["Plâtrerie / doublage ITI / cloisons",4],["Menuiseries extérieures",2],["Électricité / VMC / ventilation",3],["Plomberie / CVC",3],["Revêtements sols / faïence",3],["Peinture / finitions",2],["OPR / levée de réserves / remise au locataire",1]];
+const CONTRAINTES=["Information des locataires et planning individuel communiqué avant travaux","Plages horaires des travaux bruyants encadrées (ex. 8h-12h / 14h-17h)","Maintien des accès, de l'eau, de l'électricité et du chauffage hors coupures planifiées","Coupures de réseaux planifiées, annoncées et de durée mini","Protection des parties communes et cheminements (bâches, plinthes, tapis)","Gestion de la poussière (confinement, aspiration) et des déchets (évacuation quotidienne)","État des lieux d'entrée et de sortie par logement","Sécurité des occupants : balisage, garde-corps, pas de stockage dans les circulations","Référent locataire et registre des réclamations","Tiroir de relogement : logement témoin / tampon disponible à tout moment"];
+function methReha(p){
+  const N=Math.max(1,Math.floor(num(p.nb_logements))),V=Math.max(0,Math.floor(num(p.vacants))),eq=Math.max(1,Math.floor(num(p.nb_equipes)));
+  const dlog=Math.max(1,num(p.duree_logement)),js=Math.max(1,num(p.jours_sem)),tampon=num(p.relogement)?Math.max(1,V):N;
+  const front=Math.max(1,Math.min(eq,tampon)),vagues=Math.ceil(N/front),duree_j=vagues*dlog,duree_sem=duree_j/js,duree_mois=duree_sem/4.33;
+  const dur_ce=CORPS_ETAT.reduce((s,x)=>s+x[1],0);const waves=[];let reste=N;
+  for(let w=0;w<vagues;w++){const nb=Math.min(front,reste);reste-=nb;waves.push({n:w+1,logements:nb,debut_j:Math.round(w*dlog),fin_j:Math.round((w+1)*dlog)});}
+  return {N,front,vagues,duree_j,duree_sem,duree_mois,dur_ce,waves};
+}
+
+/* ---- liste matériaux par corps d'état ---- */
+const BOM=[["Plâtrerie","Doublage placo + laine (ITI)","m²",[["Plaque BA13",1.05,"m²"],["Laine 100 mm",1.05,"m²"],["Ossature (montants/rails)",2.4,"ml"],["Enduit + bande",0.4,"kg"],["Vis",15,"u"]]],
+["Plâtrerie","Cloison 72/48","m²",[["Plaque BA13",2.1,"m²"],["Montant 48",2.4,"ml"],["Rail 48",0.9,"ml"],["Laine 45 mm",1.0,"m²"]]],
+["Peinture","Peinture murs 2 couches","m²",[["Peinture",0.5,"L"],["Sous-couche",0.2,"L"],["Enduit de lissage",0.3,"kg"]]],
+["Carrelage","Carrelage sol collé","m²",[["Carreaux",1.05,"m²"],["Colle",5,"kg"],["Joint",0.5,"kg"]]],
+["Sols","Chape","m²",[["Mortier de chape",0.05,"m³"]]],
+["Électricité","Point électrique","u",[["Câble",12,"ml"],["Gaine ICTA",10,"ml"],["Boîte d'encastrement",1,"u"]]],
+["Menuiserie","Fenêtre PVC (fourni/posé)","u",[["Fenêtre PVC",1,"u"],["Mousse PU",0.5,"cartouche"],["Fixations",6,"u"]]],
+["Gros œuvre","Béton armé (voile / dalle)","m³",[["Béton",1.0,"m³"],["Acier HA",70,"kg"],["Coffrage (location)",7,"m²"]]]];
+function methMat(qts){
+  const details=[],conso={};
+  BOM.forEach((row,i)=>{const q=num(qts[i]||0);if(q<=0)return;const[corps,ouvr,u,mats]=row;const lignes=[];
+    mats.forEach(([mat,ratio,um])=>{const tot=ratio*q;lignes.push([mat,tot,um]);const key=mat+'|'+um;conso[key]=(conso[key]||0)+tot;});
+    details.push([corps,ouvr,q,u,lignes]);});
+  return {details,conso};
+}
+
+/* ---- ventilation / CVC (arrêté 24 mars 1982) ---- */
+const VMC={1:[75,15,15],2:[90,15,15],3:[105,30,15],4:[120,30,30],5:[135,45,30]};
+function methCvc(t,nb,surf,w){t=Math.max(1,Math.min(5,Math.floor(t)));const[cu,sdb,wc]=VMC[t];const debit=cu+sdb+wc;
+  return {t,cuisine:cu,sdb,wc,debit_logt:debit,debit_total:debit*nb,puissance_logt:surf*w,puissance_total:surf*w*nb,nb,surf,w_m2:w};}
+
+/* ---- implantation grue (données fabricants Potain / Liebherr) ---- */
+const GRUES=[["Potain MDT 109",6.0,55.0,1.35,"Potain"],["Potain MDT 219 J8",8.0,65.0,1.95,"Potain"],["Potain MDT 219 J10",10.0,65.0,2.75,"Potain"],["Potain MDT 249 J12",12.0,65.0,2.6,"Potain"],["Potain MDT 349 L12",12.0,75.0,3.2,"Potain"],["Potain MDT 489",20.0,80.0,null,"Potain"],["Liebherr 85 EC-B 5",5.0,50.0,1.3,"Liebherr"],["Liebherr 125 EC-B 6",6.0,58.0,1.6,"Liebherr"],["Liebherr 150 EC-B 8",8.0,62.5,1.4,"Liebherr"],["Liebherr 205 EC-B 10",10.0,65.0,2.1,"Liebherr"],["Liebherr 220 EC-B 10",10.0,68.0,2.25,"Liebherr"],["Liebherr 270 EC-B 12",12.0,73.0,2.15,"Liebherr"]];
+function capRayon(g,r){const cap_max=g[1],portee=g[2],tip=g[3];if(r>portee)return 0.0;if(tip==null)return cap_max;return Math.min(cap_max,tip*portee/r);}
+function methGrue(reach,charge){const out=GRUES.map(g=>{const c=capRayon(g,reach);return{nom:g[0],cap_max:g[1],portee:g[2],tip:g[3],marque:g[4],cap_reach:c,ok:g[2]>=reach&&c>=charge};});
+  out.sort((a,b)=>(a.ok===b.ok)?a.cap_max-b.cap_max:(a.ok?-1:1));return out;}
+
+/* ================= RENDU MÉTHODES ================= */
+const M_OUTILS=[
+  ['comp','⚖️','Comparateur de mode constructif','Voiles béton banché ↔ maçonnerie : quantitatif, coût, délai, reco'],
+  ['rot','🧱','Rotation des banches','Découpe en banchées, séquence par jour, passerelles, plan visuel'],
+  ['reha','🏘️','Réhabilitation site occupé','Phasage tiroir de relogement, corps d\'état, contraintes (type ERBM)'],
+  ['mat','📦','Liste des matériaux','Quantités d\'ouvrages → matériaux consolidés par corps d\'état'],
+  ['cvc','🌀','Ventilation & CVC','Débits réglementaires (arrêté 24 mars 1982) + chauffage'],
+  ['grue','🏗️','Implantation de grue','Bibliothèque Potain / Liebherr : portée & charge au rayon']];
+function noticeMeth(txt){return `<p class="note" style="border-left:3px solid var(--c)">${txt}</p>`;}
+function champM(cat,k,lib,u){return `<div><label class="f">${esc(lib)}${u?' ('+u+')':''}</label><input class="i" type="number" step="any" data-mk="${k}" value="${MP[cat][k]}"></div>`;}
+function rMethode(v){
+  if(MSUB==='hub'){
+    v.innerHTML=`<div class="eb">Bureau des méthodes & études</div><h1>Méthodes</h1>
+     <p class="muted" style="margin-top:-6px">Gros œuvre · structure · clos-couvert · corps d'état secondaires · réhabilitation lourde.</p>
+     <div class="list">${M_OUTILS.map(o=>`<div class="fileItem" data-m="${o[0]}"><div class="ic">${o[1]}</div><div class="main"><b>${o[2]}</b><small class="muted">${o[3]}</small></div><div class="muted">›</div></div>`).join('')}</div>
+     <p class="note" style="margin-top:12px"><b>Règle d'or :</b> les volumes et débits officiels sont exacts. Les ratios, cadences, prix et capacités au rayon sont des <b>valeurs de référence à confirmer</b> (BET, fournisseurs, abaques fabricants). PILOTIS n'invente rien et ne remplace pas une note de calcul d'ingénieur.</p>`;
+    $$('[data-m]',v).forEach(el=>el.onclick=()=>{MSUB=el.dataset.m;render();window.scrollTo(0,0);});
+    return;
+  }
+  const back=`<p><a href="#" id="m-back" class="muted">← Bureau des méthodes</a></p>`;
+  if(MSUB==='comp')rMethComp(v,back);
+  else if(MSUB==='rot')rMethRot(v,back);
+  else if(MSUB==='reha')rMethReha(v,back);
+  else if(MSUB==='mat')rMethMat(v,back);
+  else if(MSUB==='cvc')rMethCvc(v,back);
+  else if(MSUB==='grue')rMethGrue(v,back);
+  const b=$('#m-back',v);if(b)b.onclick=e=>{e.preventDefault();MSUB='hub';render();};
+}
+function wireM(cat,v){$$('[data-mk]',v).forEach(el=>el.onchange=()=>{MP[cat][el.dataset.mk]=num(el.value);});}
+
+function rMethComp(v,back){
+  const r=MR.comp;const C=[["lineaire","Linéaire de murs","m"],["hauteur","Hauteur","m"],["ep_voile","Épaisseur voile","m"],["surface_plancher","Surface plancher/niveau","m²"],["niveaux","Niveaux",""],["ep_plancher","Épaisseur plancher","m"],["taux_h","Taux horaire MO","€"],["long_banche","Longueur banche","m"]];
+  const ADV=[["acier_voile","Acier voile","kg/m³"],["acier_plancher","Acier plancher","kg/m³"],["acier_chainage","Acier chaînage","kg/m³"],["section_chainage","Section chaînage","m²"],["blocs_m2","Blocs","u/m²"],["mortier_m2","Mortier","m³/m²"],["cadence_banches","Cadence banches","ml/j"],["cadence_maco","Cadence maçon","m²/j"],["cadence_plancher","Cadence plancher","m²/j"],["prix_beton","Prix béton","€/m³"],["prix_acier","Prix acier","€/kg"],["prix_coffrage","Prix coffrage","€/m²"],["prix_bloc","Prix bloc","€/u"],["prix_etaiement","Prix étaiement","€/m²"],["h_coffrage","MO coffrage","h/m²"],["h_maco","MO maçon","h/m²"],["h_plancher","MO plancher","h/m²"]];
+  function solCard(s,win){return `<div class="card ${win?'hl':''}"><h3>${s.nom} ${win?'<span class="pill p-go">le moins cher</span>':''}</h3>
+    <div class="v" style="font-size:22px;font-weight:800;color:var(--c)">${eur0(s.total)}</div>
+    <div class="muted" style="margin:4px 0 8px">${nf0.format(s.mo_h)} h de MO · délai indicatif ${nf0.format(s.delai_j)} j</div>
+    <table class="t">${s.quant.map(q=>`<tr><td>${q[0]}</td><td style="text-align:right">${fmt(q[1],q[2])}</td></tr>`).join('')}
+    <tr><td colspan="2" style="padding-top:8px"><b>Coûts</b></td></tr>
+    ${Object.entries(s.cout).map(([k,val])=>`<tr><td class="muted">${esc(k)}</td><td style="text-align:right">${eur0(val)}</td></tr>`).join('')}</table></div>`;}
+  v.innerHTML=`${back}<div class="eb">Méthodes · gros œuvre & structure</div><h1>Comparateur de mode constructif</h1>
+   ${noticeMeth("Volumes de béton, acier, coffrage <b>exacts</b> d'après la géométrie. Ratios, cadences et prix = valeurs de référence à ajuster (BET, fournisseurs).")}
+   <div class="card"><h3>Géométrie & prix</h3><div class="grid2">${C.map(c=>champM('comp',c[0],c[1],c[2])).join('')}</div>
+    <details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Ratios, cadences, prix avancés</summary><div class="grid2" style="margin-top:8px">${ADV.map(c=>champM('comp',c[0],c[1],c[2])).join('')}</div></details>
+    <button class="btn block" id="m-go" style="margin-top:12px">Comparer les deux solutions</button></div>
+   ${r?`<div class="card hl"><h3>Verdict</h3><p>Solution la moins chère : <b style="color:var(--c)">${esc(r.gagnant)}</b> — écart <b>${eur0(r.ecart)}</b> (${nf0.format(r.ecart_pct)} %).</p></div>
+   <div class="grid2">${solCard(r.A,r.A.total<=r.B.total)}${solCard(r.B,r.B.total<r.A.total)}</div>`:''}`;
+  wireM('comp',v);
+  $('#m-go',v).onclick=()=>{$$('[data-mk]',v).forEach(el=>MP.comp[el.dataset.mk]=num(el.value));MR.comp=methCalcul(MP.comp);render();};
+}
+
+function rMethRot(v,back){
+  const r=MR.rot;const C=[["Lx","Longueur bâtiment","m"],["Ly","Largeur bâtiment","m"],["refends","Refends",""],["hauteur","Hauteur voile","m"],["ep_voile","Épaisseur voile","m"],["long_banche","Longueur banche","m"],["nb_banches","Nombre de banches",""],["rotations_jour","Rotations / jour",""],["espacement_passerelle","Espacement passerelles","m"],["temps_rotation","Temps / rotation","h"]];
+  v.innerHTML=`${back}<div class="eb">Méthodes · gros œuvre</div><h1>Rotation des banches</h1>
+   ${noticeMeth("Longueurs et nombre de banchées <b>exacts</b> (géométrie, coupe à chaque angle). Cadence, temps de rotation et passerelles = réglages à confirmer (Peri, Hussor…).")}
+   <div class="card"><h3>Bâtiment & matériel</h3><div class="grid2">${C.map(c=>champM('rot',c[0],c[1],c[2])).join('')}</div>
+    <button class="btn block" id="m-go" style="margin-top:12px">Générer le plan de rotation</button></div>
+   ${r?`<div class="card hl"><h3>Plan de rotation</h3>${methSvg(r)}
+     <div class="kpis" style="margin-top:12px">
+      <div class="kpi"><div class="v">${r.n}</div><div class="l">banchées (poses)</div></div>
+      <div class="kpi"><div class="v">${r.jours} j</div><div class="l">durée voiles (${r.rot} rot/j)</div></div>
+      <div class="kpi"><div class="v">${nf.format(r.couverture)} m</div><div class="l">couverts / pose</div></div>
+      <div class="kpi"><div class="v">${nf0.format(r.v_beton)} m³</div><div class="l">béton voiles</div></div>
+      <div class="kpi"><div class="v">${r.passerelles}</div><div class="l">passerelles encorbellement</div></div>
+      <div class="kpi"><div class="v">${nf0.format(r.heures)} h</div><div class="l">MO banches</div></div></div>
+     <h3 style="margin-top:14px">Séquence des poses</h3><div style="max-height:260px;overflow:auto"><table class="t"><thead><tr><th>Pose</th><th>Jour</th><th style="text-align:right">Longueur</th></tr></thead><tbody>${r.segs.map(s=>`<tr><td>${s.idx}</td><td>Jour ${s.jour}</td><td style="text-align:right">${nf.format(s.long)} m</td></tr>`).join('')}</tbody></table></div>
+     <p class="muted" style="font-size:12px;margin-top:8px">Linéaire total de voiles ${nf.format(r.lineaire)} m. Découpe en coupant à chaque angle et à chaque longueur de poste. Couleur = jour de coulage.</p></div>`:''}`;
+  wireM('rot',v);
+  $('#m-go',v).onclick=()=>{$$('[data-mk]',v).forEach(el=>MP.rot[el.dataset.mk]=num(el.value));MR.rot=methRotation(MP.rot);render();};
+}
+
+function rMethReha(v,back){
+  const r=MR.reha;const C=[["nb_logements","Nombre de logements",""],["vacants","Logements vacants (tiroir)",""],["nb_equipes","Équipes en parallèle",""],["duree_logement","Durée / logement","j"],["jours_sem","Jours / semaine",""],["relogement","Relogement tiroir (1/0)",""]];
+  v.innerHTML=`${back}<div class="eb">Méthodes · réhabilitation lourde</div><h1>Réhabilitation en site occupé (ERBM)</h1>
+   ${noticeMeth("Phasage par <b>tiroir de relogement</b>, séquence des corps d'état et contraintes du site occupé. Durées et cadences à confirmer selon l'opération.")}
+   <div class="card"><h3>Paramètres de l'opération</h3><div class="grid2">${C.map(c=>champM('reha',c[0],c[1],c[2])).join('')}</div>
+    <button class="btn block" id="m-go" style="margin-top:12px">Calculer le phasage</button></div>
+   ${r?`<div class="card hl"><h3>Phasage · tiroir de relogement</h3>
+     <div class="kpis"><div class="kpi"><div class="v">${r.front}</div><div class="l">logements en parallèle</div></div>
+      <div class="kpi"><div class="v">${r.vagues}</div><div class="l">vagues</div></div>
+      <div class="kpi"><div class="v">${nf.format(r.duree_mois)} mois</div><div class="l">durée (≈ ${nf0.format(r.duree_j)} j ouvrés)</div></div>
+      <div class="kpi"><div class="v">${r.dur_ce} j</div><div class="l">cycle corps d'état / logt</div></div></div>
+     <h3 style="margin-top:14px">Planning par vague</h3><table class="t"><thead><tr><th>Vague</th><th style="text-align:right">Logements</th><th style="text-align:right">Fenêtre</th></tr></thead><tbody>${r.waves.map(w=>`<tr><td>Vague ${w.n}</td><td style="text-align:right">${w.logements} logt</td><td style="text-align:right">J${w.debut_j} → J${w.fin_j}</td></tr>`).join('')}</tbody></table></div>`:''}
+   <div class="card"><h3>Séquence des corps d'état / logement</h3><table class="t">${CORPS_ETAT.map((c,i)=>`<tr><td>${i+1}</td><td>${esc(c[0])}</td><td style="text-align:right">${c[1]} j</td></tr>`).join('')}</table></div>
+   <div class="card"><h3>Contraintes site occupé</h3><ul style="margin:0;padding-left:18px;line-height:1.7">${CONTRAINTES.map(c=>`<li>${esc(c)}</li>`).join('')}</ul></div>`;
+  wireM('reha',v);
+  $('#m-go',v).onclick=()=>{$$('[data-mk]',v).forEach(el=>MP.reha[el.dataset.mk]=num(el.value));MR.reha=methReha(MP.reha);render();};
+}
+
+function rMethMat(v,back){
+  const r=MR.mat;
+  v.innerHTML=`${back}<div class="eb">Métreur · tous corps d'état</div><h1>Liste des matériaux</h1>
+   ${noticeMeth("Saisis les <b>quantités d'ouvrages</b> (de ton métré / DPGF) ; PILOTIS en déduit les matériaux via des ratios de référence à ajuster.")}
+   <div class="card"><h3>Quantités d'ouvrages</h3><table class="t"><thead><tr><th>Corps d'état</th><th>Ouvrage</th><th>Quantité</th></tr></thead><tbody>
+    ${BOM.map((row,i)=>`<tr><td class="muted">${esc(row[0])}</td><td>${esc(row[1])}</td><td style="width:120px"><input class="i" type="number" step="any" data-q="${i}" value="${MP.mat[i]||''}" placeholder="${row[2]}"></td></tr>`).join('')}</tbody></table>
+    <button class="btn block" id="m-go" style="margin-top:12px">Calculer la liste des matériaux</button></div>
+   ${r?`<div class="card hl"><h3>Liste consolidée à commander</h3><table class="t">${Object.entries(r.conso).sort().map(([k,t])=>{const[m,um]=k.split('|');return `<tr><td>${esc(m)}</td><td style="text-align:right">${fmt(t,um)}</td></tr>`;}).join('')||'<tr><td class="muted">Saisis des quantités.</td></tr>'}</table></div>
+   ${r.details.map(d=>`<div class="card"><h3>${esc(d[0])} · ${esc(d[1])} <span class="muted">(${nf0.format(d[2])} ${d[3]})</span></h3><table class="t">${d[4].map(l=>`<tr><td>${esc(l[0])}</td><td style="text-align:right">${fmt(l[1],l[2])}</td></tr>`).join('')}</table></div>`).join('')}`:''}`;
+  $('#m-go',v).onclick=()=>{$$('[data-q]',v).forEach(el=>MP.mat[el.dataset.q]=num(el.value));MR.mat=methMat(MP.mat);render();};
+}
+
+function rMethCvc(v,back){
+  const r=MR.cvc,p=MP.cvc;
+  v.innerHTML=`${back}<div class="eb">Corps d'état secondaires · CVC</div><h1>Ventilation & chauffage</h1>
+   ${noticeMeth("Débits de ventilation = débits réglementaires de l'<b>arrêté du 24 mars 1982</b> (officiels). La puissance de chauffage est un pré-dimensionnement au ratio W/m² (BET fluides pour le bilan réel).")}
+   <div class="card"><h3>Logement</h3><div class="grid2">
+    <div><label class="f">Type (pièces principales)</label><select class="i" id="c-t">${[1,2,3,4,5].map(k=>`<option value="${k}" ${+p.t===k?'selected':''}>T${k}</option>`).join('')}</select></div>
+    <div><label class="f">Nombre de logements</label><input class="i" type="number" id="c-nb" value="${p.nb}"></div>
+    <div><label class="f">Surface / logement (m²)</label><input class="i" type="number" step="any" id="c-s" value="${p.surf}"></div>
+    <div><label class="f">Ratio chauffage (W/m²)</label><input class="i" type="number" step="any" id="c-w" value="${p.w_m2}"></div></div>
+    <button class="btn block" id="m-go" style="margin-top:12px">Calculer</button></div>
+   ${r?`<div class="card hl"><h3>Débits réglementaires · arrêté du 24 mars 1982</h3>
+     <div class="kpis"><div class="kpi"><div class="v">${nf0.format(r.debit_logt)} m³/h</div><div class="l">extraction / logt (T${r.t})</div></div>
+      <div class="kpi"><div class="v">${nf0.format(r.debit_total)} m³/h</div><div class="l">total ${r.nb} logts</div></div>
+      <div class="kpi"><div class="v">${nf.format(r.puissance_logt/1000)} kW</div><div class="l">chauffage / logt (≈ ${nf0.format(r.w_m2)} W/m²)</div></div>
+      <div class="kpi"><div class="v">${nf0.format(r.puissance_total/1000)} kW</div><div class="l">puissance totale estimée</div></div></div>
+     <p class="muted" style="font-size:12px;margin-top:8px">Détail extraction / logement : cuisine ${r.cuisine} + salle de bains ${r.sdb} + WC ${r.wc} m³/h (arrêté 24 mars 1982, cas général).</p></div>`:''}`;
+  $('#m-go',v).onclick=()=>{p.t=num($('#c-t',v).value);p.nb=num($('#c-nb',v).value);p.surf=num($('#c-s',v).value);p.w_m2=num($('#c-w',v).value);MR.cvc=methCvc(p.t,Math.floor(p.nb),p.surf,p.w_m2);render();};
+}
+
+function rMethGrue(v,back){
+  const p=MP.grue;if(!p.reach)p.reach=+(Math.hypot(p.Lx,p.Ly)+4).toFixed(1);const res=MR.grue;
+  v.innerHTML=`${back}<div class="eb">Méthodes · installation de chantier</div><h1>Implantation de grue</h1>
+   ${noticeMeth("Charges max, portées et charges en bout = données fabricants (Potain, Liebherr). La capacité au rayon est <b>approchée</b> (moment constant) : à vérifier sur l'abaque exact (mouflage, configuration).")}
+   <div class="card"><h3>Besoin</h3><div class="grid2">
+    <div><label class="f">Longueur bâtiment (m)</label><input class="i" type="number" step="any" id="g-lx" value="${p.Lx}"></div>
+    <div><label class="f">Largeur bâtiment (m)</label><input class="i" type="number" step="any" id="g-ly" value="${p.Ly}"></div>
+    <div><label class="f">Charge à manutentionner (t)</label><input class="i" type="number" step="any" id="g-c" value="${p.charge}"></div>
+    <div><label class="f">Portée nécessaire (m)</label><input class="i" type="number" step="any" id="g-r" value="${p.reach}"></div></div>
+    <button class="btn block" id="m-go" style="margin-top:12px">Choisir la grue</button></div>
+   ${res?`<div class="card hl"><h3>Grues adaptées (portée ≥ ${nf.format(p.reach)} m · charge ≥ ${nf.format(p.charge)} t)</h3>
+     <table class="t"><thead><tr><th>Grue</th><th style="text-align:right">Charge max</th><th style="text-align:right">Portée</th><th style="text-align:right">Cap. au rayon</th><th></th></tr></thead><tbody>
+     ${res.map(g=>`<tr style="${g.ok?'':'opacity:.5'}"><td><b>${esc(g.nom)}</b><br><small class="muted">${g.marque}</small></td><td style="text-align:right">${nf.format(g.cap_max)} t</td><td style="text-align:right">${nf.format(g.portee)} m</td><td style="text-align:right">${nf.format(g.cap_reach)} t</td><td style="text-align:right">${g.ok?'<span class="pill p-go">OK</span>':'<span class="pill p-nogo">non</span>'}</td></tr>`).join('')}</tbody></table>
+     <p class="muted" style="font-size:12px;margin-top:8px">Capacité au rayon approchée = min(charge max ; charge en bout × portée / rayon). À confirmer sur l'abaque du fabricant selon le mouflage.</p></div>`:''}`;
+  $('#m-go',v).onclick=()=>{p.Lx=num($('#g-lx',v).value);p.Ly=num($('#g-ly',v).value);p.charge=num($('#g-c',v).value);p.reach=num($('#g-r',v).value)||+(Math.hypot(p.Lx,p.Ly)+4).toFixed(1);MR.grue=methGrue(p.reach,p.charge);render();};
 }
 
 /* ---------- dialog & toast ---------- */
