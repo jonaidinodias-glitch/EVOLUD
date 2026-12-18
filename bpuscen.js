@@ -143,11 +143,11 @@
   }
   function exporter() {
     D = D || calcul(); var j = new Date().toISOString().slice(0, 10), R = [['Évolud – Budget par scénario (BPU par lot) – ' + j + ' – fait par Saïd'], ['Scénario 99 supprimé : ses logements sont reclassés dans les 14 scénarios d\'après leurs lignes (logique Scénarios réels).'], []];
-    R.push(['DÉTAIL PAR SCÉNARIO'], ['Scénario', 'Nb logements', 'Montant moyen / logt', 'Lot', 'Ligne BPU', 'Unité', 'Qté moyenne / logt', '% logements', 'PU moyen', '€ moyen / logt', 'Qté totale', '€ total']);
-    D.scs.forEach(function (s) { s.L.forEach(function (l) { R.push([s.sc, s.N, s.moy, l.lot, l.a, l.u, l.qMoy, l.freq * 100, l.pu, l.eMoy, l.qTot, l.eTot]); }); });
-    R.push([], ['DÉTAIL PAR UG (lignes de chaque bon de commande)'], ['UG', 'Logement (adresse)', 'Commune', 'Scénario retenu', 'Scénario Gamma', 'Reclassé (ex-99)', 'Lot', 'Code BPU', 'Ligne BPU', 'Unité', 'Quantité', 'Montant HT']);
+    R.push(['DÉTAIL PAR UG (lignes de chaque bon de commande)'], ['UG', 'Logement (adresse)', 'Commune', 'Scénario retenu', 'Scénario Gamma', 'Reclassé (ex-99)', 'Lot', 'Code BPU', 'Ligne BPU', 'Unité', 'Quantité', 'Montant HT']);
     var AD = {}; try { (window.EvoludCarte && EvoludCarte.donnees() || []).forEach(function (o) { AD[String(o.ug)] = o; }); } catch (e) { }
     D.U.forEach(function (u) { var o = AD[u.ug] || {}, g = (window.GAMMA || {})[u.ug] || {}; u.L.forEach(function (l) { R.push([u.ug, o.a || g.adr || '', o.v || '', u.sc, u.scG, u.rec ? 'oui' : '', l.lot, l.code, l.a, l.u, l.q, l.e]); }); });
+    R.push([], ['DÉTAIL PAR SCÉNARIO'], ['Scénario', 'Nb logements', 'Montant moyen / logt', 'Lot', 'Ligne BPU', 'Unité', 'Qté moyenne / logt', '% logements', 'PU moyen', '€ moyen / logt', 'Qté totale', '€ total']);
+    D.scs.forEach(function (s) { s.L.forEach(function (l) { R.push([s.sc, s.N, s.moy, l.lot, l.a, l.u, l.qMoy, l.freq * 100, l.pu, l.eMoy, l.qTot, l.eTot]); }); });
     R.push([], ['TABLEAU CROISÉ – quantité moyenne par logement'], ['Lot', 'Ligne BPU', 'Unité'].concat(D.scs.map(function (s) { return 'Scénario ' + s.sc + ' (' + s.N + ')'; })));
     var M = D.scs.map(function (s) { var o = {}; s.L.forEach(function (l) { o[l.k] = l.qMoy; }); return o; });
     Object.keys(D.K).sort().forEach(function (k) { var d = D.K[k]; R.push([d.lot, d.a, d.u].concat(M.map(function (m) { return m[k] || 0; }))); });
@@ -157,17 +157,24 @@
     bons().forEach(function (x) { R.push([x.ug, x.a, x.sc, x.mVTE != null ? x.mVTE : '', x.srcVTE, x.mVTS != null ? x.mVTS : '', x.ecart != null ? x.ecart : '', fr(x.dB), fr(x.vte), fr(x.vts), x.org, x.etat, x.why]); });
     csv('Evolud_budget_scenarios_' + j + '.csv', R);
   }
+  function exporterUG() {
+    D = D || calcul(); var j = new Date().toISOString().slice(0, 10), R = [['Évolud – Lignes BPU par UG – ' + j + ' – fait par Saïd'], []];
+    var AD = {}; try { (window.EvoludCarte && EvoludCarte.donnees() || []).forEach(function (o) { AD[String(o.ug)] = o; }); } catch (e) { }
+    R.push(['UG', 'Logement (adresse)', 'Commune', 'Scénario retenu', 'Scénario Gamma', 'Reclassé (ex-99)', 'Lot', 'Code BPU', 'Ligne BPU', 'Unité', 'Quantité', 'Montant HT']);
+    D.U.forEach(function (u) { var o = AD[u.ug] || {}, g = (window.GAMMA || {})[u.ug] || {}; u.L.forEach(function (l) { R.push([u.ug, o.a || g.adr || '', o.v || '', u.sc, u.scG, u.rec ? 'oui' : '', l.lot, l.code, l.a, l.u, l.q, l.e]); }); });
+    csv('Evolud_BPU_par_UG_' + j + '.csv', R);
+  }
   function open() {
     if (document.getElementById('bsDlg')) return; D = null;
     var d = document.createElement('div'); d.id = 'bsDlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Budget par scénario');
     d.innerHTML = '<div class="bs-box"><div class="bs-h"><h3>📐 Budget par scénario</h3><div class="bs-tabs">' +
       [['scen', 'Réalité par scénario'], ['croise', 'Tableau croisé'], ['proj', 'Projection / budget'], ['bons', 'Bons VTE / VTS']].map(function (x) { return '<button data-v="' + x[0] + '"' + (V.vue === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>'; }).join('') +
-      '<button data-x="xls">⬇️ Excel</button><button data-x="close" aria-label="Fermer">✕</button></div></div><p class="bs-n">Source : bons de commande Gamma (établis après les VTE), logements annulés exclus. Moyennes sur tous les logements du scénario.</p><div id="bsBody"></div></div>';
+      '<button data-x="xls">⬇️ Excel</button><button data-x="xug">⬇️ Excel par UG</button><button data-x="close" aria-label="Fermer">✕</button></div></div><p class="bs-n">Source : bons de commande Gamma (établis après les VTE), logements annulés exclus. Moyennes sur tous les logements du scénario.</p><div id="bsBody"></div></div>';
     document.body.appendChild(d);
     d.addEventListener('click', function (e) {
       var v = e.target.closest('[data-v]'), x = e.target.closest('[data-x]'), c = e.target.closest('[data-sc]');
       if (v) { V.vue = v.dataset.v; d.querySelectorAll('[data-v]').forEach(function (b) { b.classList.toggle('on', b === v); }); rendre(); }
-      else if (x && x.dataset.x === 'xls') exporter(); else if ((x && x.dataset.x === 'close') || e.target === d) fermer(); else if (c) { V.sc = c.dataset.sc; rendre(); }
+      else if (x && x.dataset.x === 'xls') exporter(); else if (x && x.dataset.x === 'xug') exporterUG(); else if ((x && x.dataset.x === 'close') || e.target === d) fermer(); else if (c) { V.sc = c.dataset.sc; rendre(); }
     });
     d.addEventListener('change', function (e) {
       var t = e.target; if (t.id === 'bsLot') { V.lot = t.value; rendre(); } if (t.id === 'bsOrg') { V.org = t.value; rendre(); }

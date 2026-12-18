@@ -39,3 +39,5 @@ v6.99.5 : scénario 99 supprimé – ses logements sont reclassés dans les 14 s
 v6.99.6 : Excel DÉTAIL PAR UG – colonnes Logement (adresse) et Commune ajoutées.
 
 v6.99.7 : index.html appelle planlive.js?v=69962 et bpuscen.js?v=69962 : à chaque nouvelle version, changer ce numéro pour forcer les PC à prendre le nouveau fichier.
+
+v6.99.8 : Excel – partie DÉTAIL PAR UG placée EN TÊTE du fichier + nouveau bouton « ⬇️ Excel par UG » (fichier avec seulement les lignes par UG, prêt pour un tableau croisé dynamique). index.html : ?v=69980.
