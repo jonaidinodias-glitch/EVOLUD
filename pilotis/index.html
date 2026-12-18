@@ -188,22 +188,27 @@ function load(){try{const r=JSON.parse(localStorage.getItem(KEY));if(r&&r.ent)re
 let DB=load();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(DB));}catch(e){toast('Mémoire pleine — exporte une sauvegarde');}cloudAuto();}
 /* ---------- Cloud entreprise (Supabase) — optionnel, local-first ---------- */
+function cleanKey(k){return String(k||'').trim().replace(/\s+/g,'').replace(/^(sb_publishable_)(sb_publishable_)+/,'$1');}
+function cleanUrl(u){return String(u||'').trim().replace(/\s+/g,'').replace(/\/+$/,'');}
 function cloudOn(){return DB.cloud&&DB.cloud.url&&DB.cloud.key&&DB.cloud.company;}
-function cloudHeaders(){const k=DB.cloud.key;return {'apikey':k,'Authorization':'Bearer '+k,'Content-Type':'application/json'};}
+function cloudHeaders(){const k=cleanKey(DB.cloud.key);const h={'apikey':k,'Content-Type':'application/json'};if(/^eyJ/.test(k))h['Authorization']='Bearer '+k;return h;}
 function cloudPayload(){const c={...DB};return JSON.stringify({company:DB.cloud.company,data:c,updated_at:new Date().toISOString()});}
+async function cloudErr(r){let t='';try{t=(await r.text()).slice(0,160);}catch(e){}return r.status+(t?' — '+t:'');}
 async function cloudPush(silent){
   if(!cloudOn()){if(!silent)toast('Configure le cloud d\'abord');return false;}
-  try{const r=await fetch(DB.cloud.url.replace(/\/$/,'')+'/rest/v1/pilotis_data?on_conflict=company',{method:'POST',headers:{...cloudHeaders(),'Prefer':'resolution=merge-duplicates'},body:cloudPayload()});
-    if(!r.ok)throw new Error('HTTP '+r.status);if(!silent)toast('Envoyé au cloud ✓');return true;}
-  catch(e){if(!silent)toast('Cloud : échec envoi ('+e.message+')');return false;}
+  try{const r=await fetch(cleanUrl(DB.cloud.url)+'/rest/v1/pilotis_data?on_conflict=company',{method:'POST',headers:{...cloudHeaders(),'Prefer':'resolution=merge-duplicates'},body:cloudPayload()});
+    if(!r.ok){const e=await cloudErr(r);if(!silent)toast('Cloud échec : '+e);console.log('[cloud push]',e);return false;}
+    if(!silent)toast('Envoyé au cloud ✓');return true;}
+  catch(e){if(!silent)toast('Cloud : réseau ('+e.message+')');return false;}
 }
 async function cloudPull(){
   if(!cloudOn()){toast('Configure le cloud d\'abord');return;}
-  try{const r=await fetch(DB.cloud.url.replace(/\/$/,'')+'/rest/v1/pilotis_data?company=eq.'+encodeURIComponent(DB.cloud.company)+'&select=data',{headers:cloudHeaders()});
-    if(!r.ok)throw new Error('HTTP '+r.status);const rows=await r.json();
+  try{const r=await fetch(cleanUrl(DB.cloud.url)+'/rest/v1/pilotis_data?company=eq.'+encodeURIComponent(DB.cloud.company)+'&select=data',{headers:cloudHeaders()});
+    if(!r.ok){const e=await cloudErr(r);toast('Cloud échec : '+e);console.log('[cloud pull]',e);return;}
+    const rows=await r.json();
     if(rows&&rows[0]&&rows[0].data){const cloud={...rows[0].data};cloud.cloud=DB.cloud;DB=ensureDB(cloud);localStorage.setItem(KEY,JSON.stringify(DB));toast('Données récupérées du cloud ✓');render();}
     else toast('Rien dans le cloud pour cette entreprise');}
-  catch(e){toast('Cloud : échec récupération ('+e.message+')');}
+  catch(e){toast('Cloud : réseau ('+e.message+')');}
 }
 let _cloudT=null;
 function cloudAuto(){if(DB.cloud&&DB.cloud.auto&&cloudOn()){clearTimeout(_cloudT);_cloudT=setTimeout(()=>cloudPush(true),1500);}}
@@ -627,11 +632,11 @@ function rEnt(v){
    <div class="card" style="margin-top:12px"><h3>💾 Sauvegarde (fichier)</h3>
      <div class="wrap"><button class="btn sec sm" id="e-exp">⬇️ Exporter</button>
      <label class="btn sec sm" style="display:inline-flex">⬆️ Importer<input type="file" id="e-imp" accept="application/json" hidden></label></div></div>
-   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v2.6 · Conçu et développé par Saïd Oufqir</p>`;
+   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v2.7 · Conçu et développé par Saïd Oufqir</p>`;
   $('#e-save',v).onclick=()=>{Object.assign(e,{nom:$('#e-nom').value,siret:$('#e-siret').value,tel:$('#e-tel').value,adresse:$('#e-adr').value,cp:$('#e-cp').value,ville:$('#e-ville').value,mentions:$('#e-ment').value,coutH:num($('#e-ch').value),fg:num($('#e-fg').value),marge:num($('#e-mg').value),tva:num($('#e-tva').value),seuilCharge:num($('#e-sc').value)});save();toast('Enregistré');};
-  $('#cl-save',v).onclick=()=>{DB.cloud.url=$('#cl-url').value.trim();DB.cloud.key=$('#cl-key').value.trim();DB.cloud.company=$('#cl-co').value.trim();DB.cloud.auto=$('#cl-auto').checked;save();toast('Cloud enregistré');render();};
-  $('#cl-push',v).onclick=()=>{DB.cloud.url=$('#cl-url').value.trim();DB.cloud.key=$('#cl-key').value.trim();DB.cloud.company=$('#cl-co').value.trim();cloudPush(false);};
-  $('#cl-pull',v).onclick=()=>{DB.cloud.url=$('#cl-url').value.trim();DB.cloud.key=$('#cl-key').value.trim();DB.cloud.company=$('#cl-co').value.trim();cloudPull();};
+  $('#cl-save',v).onclick=()=>{DB.cloud.url=cleanUrl($('#cl-url').value);DB.cloud.key=cleanKey($('#cl-key').value);DB.cloud.company=$('#cl-co').value.trim();DB.cloud.auto=$('#cl-auto').checked;save();toast('Clé: '+DB.cloud.key.length+' caractères enregistrés');render();};
+  $('#cl-push',v).onclick=()=>{DB.cloud.url=cleanUrl($('#cl-url').value);DB.cloud.key=cleanKey($('#cl-key').value);DB.cloud.company=$('#cl-co').value.trim();cloudPush(false);};
+  $('#cl-pull',v).onclick=()=>{DB.cloud.url=cleanUrl($('#cl-url').value);DB.cloud.key=cleanKey($('#cl-key').value);DB.cloud.company=$('#cl-co').value.trim();cloudPull();};
   $('#e-exp',v).onclick=()=>{const b=new Blob([JSON.stringify(DB,null,2)],{type:'application/json'});const u=URL.createObjectURL(b);const x=document.createElement('a');x.href=u;x.download='pilotis_sauvegarde_'+today()+'.json';x.click();};
   $('#e-imp',v).onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const o=JSON.parse(r.result);if(!o.ent)throw 0;if(confirm('Remplacer toutes les données ?')){DB=o;save();render();toast('Importé');}}catch(e){toast('Fichier invalide');}};r.readAsText(f);};
   $('#e-adduser',v).onclick=()=>{openDlg('Nouveau compte administrateur',`<label class="f">Identifiant</label><input class="i" id="nu-l" placeholder="ex. mehdi"><label class="f">Mot de passe</label><input class="i" id="nu-p" type="text" placeholder="8 caractères minimum">`,[{t:'Créer',cls:'',fn:async()=>{const l=$('#nu-l').value.trim(),p=$('#nu-p').value;if(!l||p.length<8){toast('Identifiant + mot de passe (8 car. min)');return;}if(DB.users.some(x=>x.login.toLowerCase()===l.toLowerCase())){toast('Cet identifiant existe déjà');return;}const nu={id:uid(),login:l,role:'admin'};await setPw(nu,p);DB.users.push(nu);save();closeDlg();toast('Compte créé');render();}}]);};
