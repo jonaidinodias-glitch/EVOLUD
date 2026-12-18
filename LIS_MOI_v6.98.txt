@@ -37,3 +37,5 @@ v6.99.4 : Bon VTE / Bon VTS / Écart par UG + total des UG en VTS + Excel. Bon V
 v6.99.5 : scénario 99 supprimé – ses logements sont reclassés dans les 14 scénarios d'après leurs lignes de bon (logique 🎯 Scénarios réels) ; carte « dont N ex-99 » ; Excel : nouvelle partie DÉTAIL PAR UG (UG, scénario retenu, scénario Gamma, reclassé, lot, code, ligne, unité, qté, montant).
 
 v6.99.6 : Excel DÉTAIL PAR UG – colonnes Logement (adresse) et Commune ajoutées.
+
+v6.99.7 : index.html appelle planlive.js?v=69962 et bpuscen.js?v=69962 : à chaque nouvelle version, changer ce numéro pour forcer les PC à prendre le nouveau fichier.
