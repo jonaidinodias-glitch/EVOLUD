@@ -15,7 +15,7 @@
 (function () {
   'use strict';
   if (window.EvoludBudgetScen) return;
-  var VERSION = 'bpuscen-1.0 (Évolud v6.98)', KP = 'evolud_budget_proj_v1';
+  var VERSION = 'bpuscen-1.1 (Évolud v6.99)', KP = 'evolud_budget_proj_v1';
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var nrm = function (s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); };
   var num = function (v) { if (typeof v === 'number') return v; var s = String(v == null ? '' : v).replace(/[€\s\u00a0\u202f]/g, ''); if (s.indexOf(',') >= 0) s = s.replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'); var n = parseFloat(s); return isFinite(n) ? n : 0; };
@@ -54,6 +54,25 @@
     return { scs: scs, K: K, nLog: scs.reduce(function (a, s) { return a + s.N; }, 0) };
   }
 
+  /* v1.1 : origine de chaque bon de commande (VTE ou VTS) */
+  function bons() {
+    var G = window.GAMMA || {}, C = {}; try { (window.EvoludCarte && EvoludCarte.donnees() || []).forEach(function (o) { C[String(o.ug)] = o; }); } catch (e) { }
+    var j0 = new Date().toISOString().slice(0, 10), out = [];
+    Object.keys(G).forEach(function (ug) {
+      var g = G[ug]; if (!g || !g.bdc || annule(g)) return; var c = C[ug] || {};
+      var dB = String(g.bdc.ded || '').slice(0, 10), vte = String(c.vte || '').slice(0, 10), vts = String(c.vts || (g.vts || []).filter(Boolean).sort()[0] || '').slice(0, 10);
+      var vtsFaite = vts && vts <= j0, org, why;
+      if (!dB) { org = '?'; why = 'date du bon inconnue dans Gamma'; }
+      else if (vts && dB >= vts) { org = 'VTS'; why = 'bon édité le ' + fr(dB) + ', après la VTS du ' + fr(vts); }
+      else if (vte && dB >= vte) { org = 'VTE'; why = 'bon édité le ' + fr(dB) + ', après la VTE du ' + fr(vte) + (vts ? ' et avant la VTS du ' + fr(vts) : ''); }
+      else { org = 'avant VTE'; why = 'bon édité le ' + fr(dB) + (vte ? ', avant la VTE du ' + fr(vte) : ', pas de date de VTE'); }
+      var etat = vtsFaite ? 'en VTS (faite le ' + fr(vts) + ')' : vts ? 'VTS prévue le ' + fr(vts) : vte ? 'VTE faite le ' + fr(vte) : 'VTE à faire';
+      out.push({ ug: ug, a: c.a || g.adr || '', sc: scN(g.sc) || '', tot: num(g.bdc.tot) || lignes(g).reduce(function (a, l) { return a + l.e; }, 0), dB: dB, vte: vte, vts: vts, org: org, why: why, etat: etat });
+    });
+    return out.sort(function (a, b) { return (b.dB || '').localeCompare(a.dB || ''); });
+  }
+  var fr = function (d) { return d ? d.split('-').reverse().join('/') : ''; };
+
   /* projection mémorisée sur l'appareil */
   var P = (function () { try { return JSON.parse(localStorage.getItem(KP) || '{}') || {}; } catch (e) { return {}; } })();
   P.coef = P.coef == null ? 0 : P.coef; P.n = P.n || {};
@@ -61,7 +80,7 @@
   var nProj = function (s) { var v = P.n[s.sc]; return Math.round((v != null && v !== '' ? +v : s.N) * (1 + (+P.coef || 0) / 100)); };
 
   /* ---------- écran ---------- */
-  var V = { vue: 'scen', sc: '', lot: '', q: '' }, D = null;
+  var V = { vue: 'scen', sc: '', lot: '', q: '', org: '' }, D = null;
   function rendre() {
     var b = document.getElementById('bsBody'); if (!b) return; D = D || calcul();
     if (!D.scs.length) { b.innerHTML = '<p class="bs-vide">Aucun bon de commande Gamma en mémoire sur cet appareil. Lance le bouton Gamma → Évolud puis rouvre cet écran.</p>'; return; }
@@ -80,6 +99,12 @@
       var M = D.scs.map(function (s) { var o = {}; s.L.forEach(function (l) { o[l.k] = l; }); return o; });
       h += '<p class="bs-n">Quantité moyenne par logement de chaque ligne BPU, par scénario (0 = ligne jamais commandée dans ce scénario).</p><div class="bs-t"><table><tr><th>Lot</th><th>Ligne BPU</th><th>U</th>' + D.scs.map(function (s) { return '<th>Sc. ' + (s.sc || '?') + '<br><small>' + s.N + ' logts</small></th>'; }).join('') + '</tr>' +
         keys.map(function (k) { var d = D.K[k]; return '<tr><td>' + esc(d.lot) + '</td><td>' + esc(d.a) + '</td><td>' + esc(d.u) + '</td>' + M.map(function (m) { var l = m[k]; return '<td class="n' + (l ? '' : ' z') + '">' + (l ? q2(l.qMoy) : '0') + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>';
+    } else if (V.vue === 'bons') {
+      var B = bons().filter(function (x) { return (!V.q || x.ug.indexOf(V.q) >= 0 || nrm(x.a).indexOf(nrm(V.q)) >= 0) && (!V.org || x.org === V.org); }), nb = {};
+      bons().forEach(function (x) { nb[x.org] = (nb[x.org] || 0) + 1; });
+      h = '<div class="bs-f"><select id="bsOrg"><option value="">Toutes origines</option>' + ['VTE', 'VTS', 'avant VTE', '?'].map(function (o) { return '<option' + (V.org === o ? ' selected' : '') + ' value="' + o + '">' + o + ' (' + (nb[o] || 0) + ')</option>'; }).join('') + '</select><input id="bsQ" placeholder="UG ou adresse" value="' + esc(V.q) + '"></div>' +
+        '<p class="bs-n">Origine = date d\'édition du bon Gamma comparée aux dates de VTE et de VTS du logement.</p><div class="bs-t"><table><tr><th>UG</th><th>Adresse</th><th>Sc.</th><th>Montant</th><th>Bon édité le</th><th>VTE</th><th>VTS</th><th>Bon issu de</th><th>Où en est l\'UG / d\'où vient le bon</th></tr>' +
+        B.map(function (x) { return '<tr><td><a href="#/logement/' + encodeURIComponent(x.ug) + '">' + esc(x.ug) + '</a></td><td>' + esc(x.a) + '</td><td>' + esc(x.sc) + '</td><td class="n">' + eur(x.tot) + '</td><td>' + fr(x.dB) + '</td><td>' + fr(x.vte) + '</td><td>' + fr(x.vts) + '</td><td><b class="bs-o ' + (x.org === 'VTS' ? 's' : x.org === 'VTE' ? 'e' : 'x') + '">' + esc(x.org) + '</b></td><td>' + esc(x.etat) + ' · ' + esc(x.why) + '</td></tr>'; }).join('') + '</table></div>';
     } else {
       var tot = 0, parLot = {}, parLigne = {};
       D.scs.forEach(function (s) { var n = nProj(s); s.L.forEach(function (l) { var e = l.eMoy * n, q = l.qMoy * n; tot += e; parLot[l.lot] = (parLot[l.lot] || 0) + e; var x = parLigne[l.k] = parLigne[l.k] || { lot: l.lot, a: l.a, u: l.u, q: 0, e: 0 }; x.q += q; x.e += e; }); });
@@ -103,13 +128,15 @@
     Object.keys(D.K).sort().forEach(function (k) { var d = D.K[k]; R.push([d.lot, d.a, d.u].concat(M.map(function (m) { return m[k] || 0; }))); });
     R.push([], ['PROJECTION (évolution ' + (P.coef || 0) + ' %)'], ['Scénario', 'Logements cette année', 'Logements prévus', 'Montant moyen / logt', 'Budget']);
     var tot = 0; D.scs.forEach(function (s) { var n = nProj(s); tot += s.moy * n; R.push([s.sc, s.N, n, s.moy, s.moy * n]); }); R.push(['TOTAL', '', '', '', tot]);
+    R.push([], ['BONS DE COMMANDE – ORIGINE VTE / VTS'], ['UG', 'Adresse', 'Scénario', 'Montant', 'Bon édité le', 'Date VTE', 'Date VTS', 'Bon issu de', 'Où en est l\'UG', 'Explication']);
+    bons().forEach(function (x) { R.push([x.ug, x.a, x.sc, x.tot, fr(x.dB), fr(x.vte), fr(x.vts), x.org, x.etat, x.why]); });
     csv('Evolud_budget_scenarios_' + j + '.csv', R);
   }
   function open() {
     if (document.getElementById('bsDlg')) return; D = null;
     var d = document.createElement('div'); d.id = 'bsDlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Budget par scénario');
     d.innerHTML = '<div class="bs-box"><div class="bs-h"><h3>📐 Budget par scénario</h3><div class="bs-tabs">' +
-      [['scen', 'Réalité par scénario'], ['croise', 'Tableau croisé'], ['proj', 'Projection / budget']].map(function (x) { return '<button data-v="' + x[0] + '"' + (V.vue === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>'; }).join('') +
+      [['scen', 'Réalité par scénario'], ['croise', 'Tableau croisé'], ['proj', 'Projection / budget'], ['bons', 'Bons VTE / VTS']].map(function (x) { return '<button data-v="' + x[0] + '"' + (V.vue === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>'; }).join('') +
       '<button data-x="xls">⬇️ Excel</button><button data-x="close" aria-label="Fermer">✕</button></div></div><p class="bs-n">Source : bons de commande Gamma (établis après les VTE), logements annulés exclus. Moyennes sur tous les logements du scénario.</p><div id="bsBody"></div></div>';
     document.body.appendChild(d);
     d.addEventListener('click', function (e) {
@@ -118,7 +145,7 @@
       else if (x && x.dataset.x === 'xls') exporter(); else if ((x && x.dataset.x === 'close') || e.target === d) fermer(); else if (c) { V.sc = c.dataset.sc; rendre(); }
     });
     d.addEventListener('change', function (e) {
-      var t = e.target; if (t.id === 'bsLot') { V.lot = t.value; rendre(); }
+      var t = e.target; if (t.id === 'bsLot') { V.lot = t.value; rendre(); } if (t.id === 'bsOrg') { V.org = t.value; rendre(); }
       if (t.id === 'bsCoef') { P.coef = +t.value || 0; sauver(); rendre(); }
       if (t.dataset && t.dataset.np) { if (t.value === '') delete P.n[t.dataset.np]; else P.n[t.dataset.np] = +t.value; sauver(); rendre(); }
     });
@@ -132,7 +159,16 @@
     var b = document.createElement('button'); b.id = 'bsTab'; b.type = 'button'; b.className = ref.className || 'btn'; b.textContent = '📐'; b.title = 'Budget par scénario (BPU)'; b.setAttribute('aria-label', 'Budget par scénario'); b.onclick = open;
     ref.parentNode.insertBefore(b, ref);
   }
-  var CSS = '#bsDlg{position:fixed;inset:0;background:rgba(5,15,30,.6);z-index:9998;display:flex;justify-content:center;align-items:center;padding:10px}' +
+  /* sur l'écran 📄 Bons de commande (#/bdc) : bouton vers les colonnes VTE / VTS */
+  function bandeau() {
+    var ici = /^#\/bdc/.test(location.hash), b = document.getElementById('bsBdc');
+    if (!ici) { if (b) b.remove(); return; } if (b) return;
+    b = document.createElement('button'); b.id = 'bsBdc'; b.type = 'button'; b.textContent = '📄 Origine des bons : VTE / VTS (+ Excel)';
+    b.onclick = function () { V.vue = 'bons'; open(); };
+    var app = document.getElementById('app') || document.querySelector('main') || document.body; app.insertBefore(b, app.firstChild);
+  }
+  var CSS = '#bsBdc{display:block;width:calc(100% - 20px);margin:8px 10px;min-height:52px;border:0;border-radius:12px;background:#1F3864;color:#fff;font:inherit;font-weight:700;font-size:16px;cursor:pointer}' +
+    '#bsDlg{position:fixed;inset:0;background:rgba(5,15,30,.6);z-index:9998;display:flex;justify-content:center;align-items:center;padding:10px}' +
     '#bsDlg .bs-box{background:#fff;color:#14202e;border-radius:16px;width:100%;max-width:1300px;height:min(94vh,920px);display:flex;flex-direction:column;padding:12px;overflow:hidden}' +
     '.bs-h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.bs-h h3{margin:0;font-size:20px}.bs-tabs{display:flex;gap:6px;flex-wrap:wrap}' +
     '.bs-tabs button{min-height:44px;padding:0 12px;border:1px solid #c9d2dc;border-radius:8px;background:#f4f7fb;font:inherit;cursor:pointer;color:#14202e}.bs-tabs button.on{background:#1F3864;color:#fff;border-color:#1F3864}' +
@@ -143,13 +179,14 @@
     '#bsDlg h3{margin:12px 0 6px;font-size:16px}.bs-t{overflow:auto;border:1px solid #e1e7ee;border-radius:10px}.bs-t table{border-collapse:collapse;width:100%;font-size:13px}' +
     '.bs-t th{position:sticky;top:0;background:#1F3864;color:#fff;padding:6px 8px;text-align:left;white-space:nowrap}.bs-t td{padding:5px 8px;border-top:1px solid #eef1f5;vertical-align:top}.bs-t td.n{text-align:right;white-space:nowrap}.bs-t td.z{color:#bbb}' +
     '.bs-proj{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0;font-size:14px}.bs-proj input{width:90px}' +
+    '.bs-o{color:#fff;border-radius:8px;padding:1px 8px;font-size:12px}.bs-o.e{background:#2f6fd1}.bs-o.s{background:#2fa866}.bs-o.x{background:#9aa3ad}.bs-t a{color:#1F3864;font-weight:700}' +
     '@media (max-width:700px){#bsDlg{padding:0}#bsDlg .bs-box{height:100%;border-radius:0}}';
   function init() {
     var st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    poseBouton(); setInterval(poseBouton, 3000);
+    poseBouton(); setInterval(function () { poseBouton(); bandeau(); }, 1500);
     addEventListener('hashchange', function () { if (location.hash === '#/budget') open(); });
     if (location.hash === '#/budget') setTimeout(open, 1500);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  window.EvoludBudgetScen = { open: open, calcul: calcul, version: VERSION };
+  window.EvoludBudgetScen = { open: open, calcul: calcul, bons: bons, version: VERSION };
 })();

@@ -18,3 +18,10 @@ TESTÉ : syntaxe ; Chrome automatisé sur page d'essai (fausses données) : moye
 PAS TESTÉ : sur les vraies données Gamma d'Évolud (structure des lignes de bon de commande lue dans le code, à confirmer).
 EN CAS DE PROBLÈME : remettre index.html et sw.js de la v6.97.2.
 Conçu et développé par Saïd OUFQIR.
+
+v6.99 (18/12/2026) : 📄 BONS DE COMMANDE – ORIGINE VTE / VTS (bpuscen.js 1.1)
+ - Sur l'écran 📄 Bons de commande : bandeau « Origine des bons : VTE / VTS (+ Excel) » ; aussi onglet « Bons VTE / VTS » du 📐.
+ - Par UG : montant, date d'édition du bon Gamma, date VTE, date VTS, « Bon issu de » (VTE / VTS / avant VTE / ?) et
+   où en est l'UG (en VTS faite le…, VTS prévue, VTE faite) avec l'explication. Filtre par origine, recherche UG. Dans l'Excel du 📐.
+ - Règle : bon édité après la VTS = VTS ; après la VTE (et avant la VTS) = VTE ; sinon « avant VTE » ; sans date = « ? ».
+ FICHIERS : bpuscen.js, sw.js (cache evolud-v699). TESTÉ sur page d'essai (fausses données), 0 erreur. PAS TESTÉ sur les vraies données Gamma.
