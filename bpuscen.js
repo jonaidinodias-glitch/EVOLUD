@@ -63,8 +63,11 @@
   }
 
   /* v1.1 : origine de chaque bon de commande (VTE ou VTS) */
+  /* montant du bon de la VTE : photo prise tant que l'UG n'a pas de VTS (gardée sur l'appareil),
+     sinon commande validée (EVOLUD_MT) ; montant du bon de la VTS = bon Gamma actuel */
+  var KS = 'evolud_bon_vte_v1', SNAP = (function () { try { return JSON.parse(localStorage.getItem(KS) || '{}') || {}; } catch (e) { return {}; } })();
   function bons() {
-    var G = window.GAMMA || {}, C = {}; try { (window.EvoludCarte && EvoludCarte.donnees() || []).forEach(function (o) { C[String(o.ug)] = o; }); } catch (e) { }
+    var G = window.GAMMA || {}, C = {}, MT = (window.EVOLUD_MT && EVOLUD_MT.ug) || {}, chg = false; try { (window.EvoludCarte && EvoludCarte.donnees() || []).forEach(function (o) { C[String(o.ug)] = o; }); } catch (e) { }
     var j0 = new Date().toISOString().slice(0, 10), out = [];
     Object.keys(G).forEach(function (ug) {
       var g = G[ug]; if (!g || !g.bdc || annule(g)) return; var c = C[ug] || {};
@@ -75,9 +78,13 @@
       // règle de Saïd : pas de VTS faite → bon issu de la VTE ; VTS faite → bon issu de la VTS
       if (vtsFaite) { org = 'VTS'; why = 'VTS faite le ' + fr(vts) + ' : le bon vient de la VTS' + (dB ? ' (bon du ' + fr(dB) + ')' : ''); }
       else { org = 'VTE'; why = 'pas de VTS' + (vts ? ' (prévue le ' + fr(vts) + ')' : '') + ' : le bon vient de la VTE' + (vte ? ' du ' + fr(vte) : '') + (dB ? ' (bon du ' + fr(dB) + ')' : ''); }
+      var tot = num(g.bdc.tot) || lignes(g).reduce(function (a, l) { return a + l.e; }, 0), mVTE = null, mVTS = null, srcVTE = '';
+      if (!vtsFaite) { mVTE = tot; if (tot && (!SNAP[ug] || SNAP[ug].t !== tot)) { SNAP[ug] = { t: tot, d: j0 }; chg = true; } }
+      else { mVTS = tot; if (SNAP[ug]) { mVTE = SNAP[ug].t; srcVTE = 'bon relevé avant la VTS (' + fr(SNAP[ug].d) + ')'; } else if (num((MT[ug] || {}).m)) { mVTE = num(MT[ug].m); srcVTE = 'commande validée'; } }
       var etat = vtsFaite ? 'en VTS (faite le ' + fr(vts) + ')' : vts ? 'VTS prévue le ' + fr(vts) : vte ? 'VTE faite le ' + fr(vte) : 'VTE à faire';
-      out.push({ ug: ug, a: c.a || g.adr || '', sc: scN(g.sc) || '', tot: num(g.bdc.tot) || lignes(g).reduce(function (a, l) { return a + l.e; }, 0), dB: dB, vte: vte, vts: vts, org: org, why: why, etat: etat });
+      out.push({ ug: ug, a: c.a || g.adr || '', sc: scN(g.sc) || '', tot: tot, mVTE: mVTE, mVTS: mVTS, ecart: mVTE != null && mVTS != null ? mVTS - mVTE : null, srcVTE: srcVTE, dB: dB, vte: vte, vts: vts, org: org, why: why, etat: etat });
     });
+    if (chg) try { localStorage.setItem(KS, JSON.stringify(SNAP)); } catch (e) { }
     return out.sort(function (a, b) { return (b.dB || '').localeCompare(a.dB || ''); });
   }
   var fr = function (d) { return d ? d.split('-').reverse().join('/') : ''; };
@@ -113,8 +120,9 @@
       var B = bons().filter(function (x) { return (!V.q || x.ug.indexOf(V.q) >= 0 || nrm(x.a).indexOf(nrm(V.q)) >= 0) && (!V.org || x.org === V.org); }), nb = {};
       bons().forEach(function (x) { nb[x.org] = (nb[x.org] || 0) + 1; });
       h = '<div class="bs-f"><select id="bsOrg"><option value="">Toutes origines</option>' + ['VTE', 'VTS'].map(function (o) { return '<option' + (V.org === o ? ' selected' : '') + ' value="' + o + '">' + o + ' (' + (nb[o] || 0) + ')</option>'; }).join('') + '</select><input id="bsQ" placeholder="UG ou adresse" value="' + esc(V.q) + '"></div>' +
-        '<p class="bs-n">Règle : pas de VTS faite = bon issu de la VTE ; VTS faite = bon issu de la VTS.</p><div class="bs-t"><table><tr><th>UG</th><th>Adresse</th><th>Sc.</th><th>Montant</th><th>Bon édité le</th><th>VTE</th><th>VTS</th><th>Bon issu de</th><th>Où en est l\'UG / d\'où vient le bon</th></tr>' +
-        B.map(function (x) { return '<tr><td><a href="#/logement/' + encodeURIComponent(x.ug) + '">' + esc(x.ug) + '</a></td><td>' + esc(x.a) + '</td><td>' + esc(x.sc) + '</td><td class="n">' + eur(x.tot) + '</td><td>' + fr(x.dB) + '</td><td>' + fr(x.vte) + '</td><td>' + fr(x.vts) + '</td><td><b class="bs-o ' + (x.org === 'VTS' ? 's' : x.org === 'VTE' ? 'e' : 'x') + '">' + esc(x.org) + '</b></td><td>' + esc(x.etat) + ' · ' + esc(x.why) + '</td></tr>'; }).join('') + '</table></div>';
+        (function () { var E = B.filter(function (x) { return x.ecart != null; }), sv = E.reduce(function (a, x) { return a + x.mVTE; }, 0), ss = E.reduce(function (a, x) { return a + x.mVTS; }, 0); return E.length ? '<h3>' + E.length + ' UG en VTS comparées : bons VTE ' + eur(sv) + ' → bons VTS ' + eur(ss) + ' = écart ' + (ss - sv > 0 ? '+' : '') + eur(ss - sv) + ' (' + (sv ? Math.round((ss - sv) / sv * 100) : 0) + ' %)</h3>' : ''; })() +
+        '<p class="bs-n">Règle : pas de VTS faite = bon issu de la VTE ; VTS faite = bon issu de la VTS.</p><div class="bs-t"><table><tr><th>UG</th><th>Adresse</th><th>Sc.</th><th>Bon VTE</th><th>Bon VTS</th><th>Écart VTS − VTE</th><th>VTE</th><th>VTS</th><th>Bon issu de</th><th>Où en est l\'UG / d\'où vient le bon</th></tr>' +
+        B.map(function (x) { return '<tr><td><a href="#/logement/' + encodeURIComponent(x.ug) + '">' + esc(x.ug) + '</a></td><td>' + esc(x.a) + '</td><td>' + esc(x.sc) + '</td><td class="n">' + (x.mVTE != null ? eur(x.mVTE) : '—') + (x.srcVTE ? '<br><small>' + esc(x.srcVTE) + '</small>' : '') + '</td><td class="n">' + (x.mVTS != null ? eur(x.mVTS) : '—') + '</td><td class="n"' + (x.ecart ? ' style="font-weight:800;color:' + (x.ecart > 0 ? '#2f7d4f' : '#b3261e') + '"' : '') + '>' + (x.ecart != null ? (x.ecart > 0 ? '+' : '') + eur(x.ecart) : '—') + '</td><td>' + fr(x.vte) + '</td><td>' + fr(x.vts) + '</td><td><b class="bs-o ' + (x.org === 'VTS' ? 's' : x.org === 'VTE' ? 'e' : 'x') + '">' + esc(x.org) + '</b></td><td>' + esc(x.etat) + ' · ' + esc(x.why) + '</td></tr>'; }).join('') + '</table></div>';
     } else {
       var tot = 0, parLot = {}, parLigne = {};
       D.scs.forEach(function (s) { var n = nProj(s); s.L.forEach(function (l) { var e = l.eMoy * n, q = l.qMoy * n; tot += e; parLot[l.lot] = (parLot[l.lot] || 0) + e; var x = parLigne[l.k] = parLigne[l.k] || { lot: l.lot, a: l.a, u: l.u, q: 0, e: 0 }; x.q += q; x.e += e; }); });
@@ -138,8 +146,8 @@
     Object.keys(D.K).sort().forEach(function (k) { var d = D.K[k]; R.push([d.lot, d.a, d.u].concat(M.map(function (m) { return m[k] || 0; }))); });
     R.push([], ['PROJECTION (évolution ' + (P.coef || 0) + ' %)'], ['Scénario', 'Logements cette année', 'Logements prévus', 'Montant moyen / logt', 'Budget']);
     var tot = 0; D.scs.forEach(function (s) { var n = nProj(s); tot += s.moy * n; R.push([s.sc, s.N, n, s.moy, s.moy * n]); }); R.push(['TOTAL', '', '', '', tot]);
-    R.push([], ['BONS DE COMMANDE – ORIGINE VTE / VTS'], ['UG', 'Adresse', 'Scénario', 'Montant', 'Bon édité le', 'Date VTE', 'Date VTS', 'Bon issu de', 'Où en est l\'UG', 'Explication']);
-    bons().forEach(function (x) { R.push([x.ug, x.a, x.sc, x.tot, fr(x.dB), fr(x.vte), fr(x.vts), x.org, x.etat, x.why]); });
+    R.push([], ['BONS DE COMMANDE – ORIGINE VTE / VTS'], ['UG', 'Adresse', 'Scénario', 'Bon VTE', 'Source bon VTE', 'Bon VTS', 'Écart VTS - VTE', 'Bon édité le', 'Date VTE', 'Date VTS', 'Bon issu de', 'Où en est l\'UG', 'Explication']);
+    bons().forEach(function (x) { R.push([x.ug, x.a, x.sc, x.mVTE != null ? x.mVTE : '', x.srcVTE, x.mVTS != null ? x.mVTS : '', x.ecart != null ? x.ecart : '', fr(x.dB), fr(x.vte), fr(x.vts), x.org, x.etat, x.why]); });
     csv('Evolud_budget_scenarios_' + j + '.csv', R);
   }
   function open() {
