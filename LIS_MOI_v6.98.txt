@@ -33,3 +33,5 @@ v6.99.2 : budget – lot = colonne LOT du bon Gamma (sinon entreprise BBNE / GDS
 v6.99.3 : règle de Saïd – pas de VTS faite = bon issu de la VTE ; VTS faite = bon issu de la VTS.
 
 v6.99.4 : Bon VTE / Bon VTS / Écart par UG + total des UG en VTS + Excel. Bon VTE = montant relevé par l'appli tant que l'UG n'a pas de VTS (gardé sur l'appareil, clé evolud_bon_vte_v1), sinon commande validée (EVOLUD_MT) ; Bon VTS = bon Gamma actuel. PAS TESTÉ sur vraies données.
+
+v6.99.5 : scénario 99 supprimé – ses logements sont reclassés dans les 14 scénarios d'après leurs lignes de bon (logique 🎯 Scénarios réels) ; carte « dont N ex-99 » ; Excel : nouvelle partie DÉTAIL PAR UG (UG, scénario retenu, scénario Gamma, reclassé, lot, code, ligne, unité, qté, montant).

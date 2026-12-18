@@ -15,7 +15,7 @@
 (function () {
   'use strict';
   if (window.EvoludBudgetScen) return;
-  var VERSION = 'bpuscen-1.1 (Évolud v6.99)', KP = 'evolud_budget_proj_v1';
+  var VERSION = 'bpuscen-1.3 (Évolud v6.99.5)', KP = 'evolud_budget_proj_v1';
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var nrm = function (s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); };
   var num = function (v) { if (typeof v === 'number') return v; var s = String(v == null ? '' : v).replace(/[€\s\u00a0\u202f]/g, ''); if (s.indexOf(',') >= 0) s = s.replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'); var n = parseFloat(s); return isFinite(n) ? n : 0; };
@@ -43,10 +43,14 @@
 
   /* calcul complet */
   function calcul() {
-    var G = window.GAMMA || {}, S = {}, K = {};
+    var G = window.GAMMA || {}, S = {}, K = {}, U = [];
     Object.keys(G).forEach(function (ug) {
       var g = G[ug]; if (!g || annule(g)) return; var L = lignes(g); if (!L.length) return;
-      var sc = scN(g.sc) || 0, s = S[sc] = S[sc] || { sc: sc, ugs: [], tot: [], L: {} }, tot = 0, vu = {};
+      // v1.3 : scénario 99 (hors grille) ou absent → reclassé dans l'un des 14 scénarios d'après ses lignes (logique 🎯 Scénarios réels)
+      var sc = scN(g.sc) || 0, reclasse = false;
+      if (sc === 99 || !sc) { var T = window.EvoludScenReel && EvoludScenReel._test; if (T) { try { var c = T.classe(T.detecte(L.map(function (l) { return l.a; }))); if (c && c.s) { sc = c.s; reclasse = true; } } catch (e) { } } }
+      var s = S[sc] = S[sc] || { sc: sc, ugs: [], tot: [], L: {}, rec: 0 }, tot = 0, vu = {}; if (reclasse) s.rec++;
+      U.push({ ug: ug, sc: sc, scG: scN(g.sc) || '', rec: reclasse, L: L });
       L.forEach(function (l) {
         var k = l.code ? 'c|' + nrm(l.code) : nrm(l.lot) + '|' + nrm(l.a) + '|' + nrm(l.u); K[k] = K[k] || { lot: l.lot, a: (l.code ? l.code + ' – ' : '') + l.a, u: l.u };
         var x = s.L[k] = s.L[k] || { k: k, q: 0, e: 0, n: 0 }; x.q += l.q; x.e += l.e; if (!vu[k]) { vu[k] = 1; x.n++; } tot += l.e;
@@ -57,9 +61,9 @@
       var s = S[k], N = s.ugs.length, T = s.tot.reduce(function (a, b) { return a + b; }, 0);
       var L = Object.keys(s.L).map(function (kk) { var x = s.L[kk], d = K[kk]; return { k: kk, lot: d.lot, a: d.a, u: d.u, qMoy: x.q / N, eMoy: x.e / N, pu: x.q ? x.e / x.q : 0, freq: x.n / N, qTot: x.q, eTot: x.e }; })
         .sort(function (a, b) { return a.lot.localeCompare(b.lot) || b.eMoy - a.eMoy; });
-      return { sc: k, N: N, moy: T / N, min: Math.min.apply(null, s.tot), max: Math.max.apply(null, s.tot), tot: T, L: L };
+      return { sc: k, rec: s.rec, N: N, moy: T / N, min: Math.min.apply(null, s.tot), max: Math.max.apply(null, s.tot), tot: T, L: L };
     });
-    return { scs: scs, K: K, nLog: scs.reduce(function (a, s) { return a + s.N; }, 0) };
+    return { U: U, scs: scs, K: K, nLog: scs.reduce(function (a, s) { return a + s.N; }, 0) };
   }
 
   /* v1.1 : origine de chaque bon de commande (VTE ou VTS) */
@@ -138,9 +142,11 @@
     var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv;charset=utf-8' })); a.download = nom; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   }
   function exporter() {
-    D = D || calcul(); var j = new Date().toISOString().slice(0, 10), R = [['Évolud – Budget par scénario (BPU par lot) – ' + j + ' – fait par Saïd'], []];
+    D = D || calcul(); var j = new Date().toISOString().slice(0, 10), R = [['Évolud – Budget par scénario (BPU par lot) – ' + j + ' – fait par Saïd'], ['Scénario 99 supprimé : ses logements sont reclassés dans les 14 scénarios d\'après leurs lignes (logique Scénarios réels).'], []];
     R.push(['DÉTAIL PAR SCÉNARIO'], ['Scénario', 'Nb logements', 'Montant moyen / logt', 'Lot', 'Ligne BPU', 'Unité', 'Qté moyenne / logt', '% logements', 'PU moyen', '€ moyen / logt', 'Qté totale', '€ total']);
     D.scs.forEach(function (s) { s.L.forEach(function (l) { R.push([s.sc, s.N, s.moy, l.lot, l.a, l.u, l.qMoy, l.freq * 100, l.pu, l.eMoy, l.qTot, l.eTot]); }); });
+    R.push([], ['DÉTAIL PAR UG (lignes de chaque bon de commande)'], ['UG', 'Scénario retenu', 'Scénario Gamma', 'Reclassé (ex-99)', 'Lot', 'Code BPU', 'Ligne BPU', 'Unité', 'Quantité', 'Montant HT']);
+    D.U.forEach(function (u) { u.L.forEach(function (l) { R.push([u.ug, u.sc, u.scG, u.rec ? 'oui' : '', l.lot, l.code, l.a, l.u, l.q, l.e]); }); });
     R.push([], ['TABLEAU CROISÉ – quantité moyenne par logement'], ['Lot', 'Ligne BPU', 'Unité'].concat(D.scs.map(function (s) { return 'Scénario ' + s.sc + ' (' + s.N + ')'; })));
     var M = D.scs.map(function (s) { var o = {}; s.L.forEach(function (l) { o[l.k] = l.qMoy; }); return o; });
     Object.keys(D.K).sort().forEach(function (k) { var d = D.K[k]; R.push([d.lot, d.a, d.u].concat(M.map(function (m) { return m[k] || 0; }))); });
