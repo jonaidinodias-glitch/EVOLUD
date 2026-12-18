@@ -1551,5 +1551,6 @@ if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.se
 let deferredPrompt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;const b=$('#install');if(b){b.style.display='';b.onclick=async()=>{b.style.display='none';deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;};}});
 </script>
+<script src="ar.js?v=33"></script>
 </body>
 </html>
