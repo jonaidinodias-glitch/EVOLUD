@@ -1,0 +1,29 @@
+Évolud v6.97 – fait par Saïd (18/12/2026) – base : v6.96 (GitHub du 18/12/2026)
+
+OBJET : 🗺️ PLAN DYNAMIQUE (module autonome planlive.js, non chiffré, lecture seule : ne modifie rien)
+ - Bouton « 🗺️ » dans l'en-tête, à côté du 🏙️ (sinon bouton rond à gauche). Lien direct : evolud-chantier.fr/#/plan
+ - Carte IGN de tous les logements, couleur = AMIANTE : rouge amiante au diag · orange diag complémentaire à demander
+   (zone non diagnostiquée ou diag absent) · vert diag sans amiante · gris pas de diag.
+ - Équipes à l'instant T : chaque tâche avec RDV à la date choisie (ou en cours aujourd'hui) = gros repère à la couleur
+   de l'entreprise (BBNE bleu, GDS vert, ISOWECK orange), nom de l'entreprise, heure, technicien ; ✔ si faite dans la journée.
+ - ALERTE : le repère clignote en rouge si l'équipe intervient sur une zone NON DIAGNOSTIQUÉE (« ne pas intervenir sans diag
+   complémentaire ») ou AMIANTÉE (« mode opératoire SS4 ») d'après l'analyse amiante tâche par tâche.
+ - Liste par entreprise, compteurs, jour précédent / suivant, vues « Interventions du jour » / « + risque amiante » /
+   « Tout le chantier », boutons 🏠 Logement et 🧭 Itinéraire. Actualisation toute seule chaque minute.
+
+FICHIERS À METTRE SUR GITHUB (dossier a_mettre_sur_GitHub) :
+ - planlive.js (nouveau)
+ - index.html  (ajout de <script src="planlive.js"></script> après heures.js – rien d'autre)
+ - sw.js       (cache evolud-v697, planlive.js ajouté)
+ Aucun changement serveur (Code.gs inchangé).
+
+TESTÉ : syntaxe ; Chrome automatisé écran PC et iPhone sur une page d'essai avec de fausses données (4 logements, 4 tâches) :
+        repères des équipes, couleur entreprise, alerte qui clignote sur la zone non diagnostiquée, fiche du logement,
+        compteurs, liste par entreprise, vue « Tout le chantier », 0 erreur.
+PAS TESTÉ : dans le vrai Évolud (appli chiffrée) ; fond de carte IGN (bloqué dans mon environnement, c'est le même que
+        la carte Déchets d'Évolud) ; nom exact du champ « heure » des RDV.
+CONDITIONS : les logements doivent avoir été localisés une fois par la carte ♻️ Déchets (sinon « non placés » listés) ;
+        les équipes n'apparaissent que si les tâches ont une date de RDV dans Évolud.
+EN CAS DE PROBLÈME : remettre index.html et sw.js de la v6.96 (planlive.js seul ne gêne rien).
+
+Conçu et développé par Saïd OUFQIR.
