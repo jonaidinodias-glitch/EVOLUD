@@ -634,7 +634,7 @@ function rEnt(v){
    <div class="card" style="margin-top:12px"><h3>💾 Sauvegarde (fichier)</h3>
      <div class="wrap"><button class="btn sec sm" id="e-exp">⬇️ Exporter</button>
      <label class="btn sec sm" style="display:inline-flex">⬆️ Importer<input type="file" id="e-imp" accept="application/json" hidden></label></div></div>
-   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v3.1 · Conçu et développé par Saïd Oufqir</p>`;
+   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v3.2 · Conçu et développé par Saïd Oufqir</p>`;
   $('#e-save',v).onclick=()=>{Object.assign(e,{nom:$('#e-nom').value,siret:$('#e-siret').value,tel:$('#e-tel').value,adresse:$('#e-adr').value,cp:$('#e-cp').value,ville:$('#e-ville').value,mentions:$('#e-ment').value,coutH:num($('#e-ch').value),fg:num($('#e-fg').value),marge:num($('#e-mg').value),tva:num($('#e-tva').value),seuilCharge:num($('#e-sc').value)});save();toast('Enregistré');};
   $('#cl-save',v).onclick=()=>{DB.cloud.url=cleanUrl($('#cl-url').value);DB.cloud.key=cleanKey($('#cl-key').value);DB.cloud.company=$('#cl-co').value.trim();DB.cloud.auto=$('#cl-auto').checked;save();toast('Clé: '+DB.cloud.key.length+' caractères enregistrés');render();};
   $('#cl-push',v).onclick=()=>{DB.cloud.url=cleanUrl($('#cl-url').value);DB.cloud.key=cleanKey($('#cl-key').value);DB.cloud.company=$('#cl-co').value.trim();cloudPush(false);};
@@ -729,12 +729,13 @@ function methRotation(p){
   const prestations=["Implantation et traçage des voiles","Pose des aciers (cage, attentes, réservations)","Mise en place et réglage des banches","Pose des passerelles d'encorbellement et sécurités","Coulage et vibrage du béton","Décoffrage, nettoyage et huilage","Rotation vers la banchée suivante"];
   const materiaux=[["Béton prêt à l'emploi",beton,"m³",PRIX_ROT.beton],["Acier HA",acier,"kg",PRIX_ROT.acier],["Coffrage banches (location)",coffrage,"m²",PRIX_ROT.coffrage],["Huile de décoffrage",coffrage*0.03,"L",PRIX_ROT.huile],["Passerelles (location)",passerelles,"u",PRIX_ROT.passerelle],["Main-d'œuvre coffreur",heures,"h",PRIX_ROT.taux_h]].map(m=>[m[0],m[1],m[2],m[3],m[1]*m[3]]);
   const total_eur=materiaux.reduce((s,m)=>s+m[4],0);
-  return {banches,passPts,Lx,Ly,n,poses,jours,rot,nbg,lb,haut,ep,lineaire,beton,acier,coffrage,passerelles,heures,quant,prestations,materiaux,total_eur};
+  const parJour=[];for(let j=1;j<=jours;j++){const bs=banches.filter(b=>b.jour===j);const lin=bs.reduce((s,b)=>s+b.long,0);parJour.push({jour:j,nb:bs.length,lineaire:lin,surface:lin*haut*2,volume:lin*haut*ep});}
+  return {banches,passPts,Lx,Ly,n,poses,jours,rot,nbg,lb,haut,ep,lineaire,beton,acier,coffrage,passerelles,heures,quant,prestations,materiaux,total_eur,parJour};
 }
 const JOUR_PAL=['#4a90d9','#4caf7d','#e0a54a','#9b6bd6','#e57373','#48b0a8','#c98a3a','#7686c4','#6abf69','#d178a8'];
 const colJour=j=>JOUR_PAL[(j-1)%JOUR_PAL.length];
 const _IC=Math.cos(Math.PI/6),_IS=Math.sin(Math.PI/6);
-function iso3dSvg(r){
+function iso3dSvg(r,day){
   const Lx=r.Lx,Ly=r.Ly,H=Math.max(1,r.haut),lb=r.lb,nbg=r.nbg,rot=r.rot;
   if(Lx<=0||Ly<=0)return '';
   const pr=(x,y,z)=>[(x-y)*_IC,(x+y)*_IS-z];
@@ -751,9 +752,9 @@ function iso3dSvg(r){
   o.push(poly([T(0,0,0),T(0,Ly,0),T(0,Ly,H),T(0,0,H)],'#dfe6f0','#aab4c6',0.8));
   o.push(poly([T(0,0,0),T(Lx,0,0),T(Lx,0,H),T(0,0,H)],'#e6ecf5','#aab4c6',0.8));
   let idx=0,nd=1;
-  const face=(ax)=>{const L=ax==='r'?Ly:Lx;for(let u=0;u<L-1e-6;u+=lb){const u2=Math.min(u+lb,L);idx++;const day=Math.floor(Math.floor((idx-1)/nbg)/rot)+1;nd=Math.max(nd,day);
+  const face=(ax)=>{const L=ax==='r'?Ly:Lx;for(let u=0;u<L-1e-6;u+=lb){const u2=Math.min(u+lb,L);idx++;const bd=Math.floor(Math.floor((idx-1)/nbg)/rot)+1;nd=Math.max(nd,bd);const active=!day||bd===day;
     const q=ax==='r'?[T(Lx,u,0),T(Lx,u2,0),T(Lx,u2,H),T(Lx,u,H)]:[T(u,Ly,0),T(u2,Ly,0),T(u2,Ly,H),T(u,Ly,H)];
-    o.push(poly(q,colJour(day),'#12203a',0.8));o.push(`<text x="${f((q[0][0]+q[2][0])/2)}" y="${f((q[0][1]+q[2][1])/2+3)}" font-size="8.5" font-weight="700" fill="#0a0f1e" text-anchor="middle">${idx}</text>`);}};
+    o.push(poly(q,active?colJour(bd):'#e2e7ef','#12203a',0.8));o.push(`<text x="${f((q[0][0]+q[2][0])/2)}" y="${f((q[0][1]+q[2][1])/2+3)}" font-size="8.5" font-weight="700" fill="${active?'#0a0f1e':'#aab4c6'}" text-anchor="middle">${idx}</text>`);}};
   face('r');face('b');
   o.push(poly([T(0,0,H),T(Lx,0,H),T(Lx,Ly,H),T(0,Ly,H)],'#cfd9e8','#12203a',1));
   [[Lx,0],[Lx,Ly],[0,Ly]].forEach(c=>o.push(`<line x1="${f(T(c[0],c[1],0)[0])}" y1="${f(T(c[0],c[1],0)[1])}" x2="${f(T(c[0],c[1],H)[0])}" y2="${f(T(c[0],c[1],H)[1])}" stroke="#12203a" stroke-width="1"/>`));
@@ -767,7 +768,7 @@ function iso3dSvg(r){
   o.push(`<text x="${f(W-6)}" y="${f(Hp+44)}" font-size="9" fill="#9aa6bd" text-anchor="end">Conçu et développé par Saïd Oufqir</text>`);
   o.push('</svg>');return o.join('');
 }
-function methSvg(r){
+function methSvg(r,day){
   const Lx=r.Lx,Ly=r.Ly;if(Lx<=0||Ly<=0)return '<p class="muted">Renseigne des dimensions valides.</p>';
   const ech=640/Math.max(Lx,Ly),ML=74,MT=74,MR=44,MB=34,LEG=86;
   const pw=Lx*ech,ph=Ly*ech,W=ML+pw+MR,Hp=MT+ph+MB,H=Hp+LEG;
@@ -787,12 +788,12 @@ function methSvg(r){
     P.push(`<rect x="${f(x0)}" y="${f(y0)}" width="${f(w)}" height="${f(h)}" fill="url(#hatch)" stroke="#2b6cb0" stroke-width="1"/>`);
     P.push(`<line x1="${f(gx1)}" y1="${f(gy1)}" x2="${f(gx2)}" y2="${f(gy2)}" stroke="#c0392b" stroke-width="2"/>`);});
   // banches : panneau coloré par jour, numéroté, tiges
-  r.banches.forEach(b=>{const col=colJour(b.jour);const horiz=Math.abs(b.y1-b.y2)<1e-6;
+  r.banches.forEach(b=>{const active=!day||b.jour===day;const col=active?colJour(b.jour):'#e2e7ef';const horiz=Math.abs(b.y1-b.y2)<1e-6;
     let x,y,w,h;
     if(horiz){x=X(Math.min(b.x1,b.x2));y=Y(b.y1)-t/2;w=Math.abs(b.x2-b.x1)*ech;h=t;}
     else{x=X(b.x1)-t/2;y=Y(Math.min(b.y1,b.y2));w=t;h=Math.abs(b.y2-b.y1)*ech;}
     P.push(`<rect x="${f(x)}" y="${f(y)}" width="${f(Math.max(w,2))}" height="${f(Math.max(h,2))}" fill="${col}" stroke="#12203a" stroke-width="0.8"/>`);
-    const mx=x+w/2,my=y+h/2;P.push(`<text x="${f(mx)}" y="${f(my+3)}" font-size="9" font-weight="700" fill="#0a0f1e" text-anchor="middle">${b.idx}</text>`);});
+    const mx=x+w/2,my=y+h/2;P.push(`<text x="${f(mx)}" y="${f(my+3)}" font-size="9" font-weight="700" fill="${active?'#0a0f1e':'#aab4c6'}" text-anchor="middle">${b.idx}</text>`);});
   // cotes
   const dimY=MT-26,dimX=ML-30;
   P.push(`<line x1="${f(X(0))}" y1="${f(dimY)}" x2="${f(X(Lx))}" y2="${f(dimY)}" stroke="#12203a" stroke-width="1"/>`);
@@ -958,8 +959,9 @@ function rMethRot(v,back){
    ${noticeMeth("Longueurs et nombre de banchées <b>exacts</b> (géométrie, coupe à chaque angle). Cadence, temps de rotation et passerelles = réglages à confirmer (Peri, Hussor…).")}
    <div class="card"><h3>Bâtiment & matériel</h3><div class="grid2">${C.map(c=>champM('rot',c[0],c[1],c[2])).join('')}</div>
     <button class="btn block" id="m-go" style="margin-top:12px">Générer le plan de rotation</button></div>
-   ${r?`<div class="card hl"><h3>Vue 3D du calepinage</h3>${iso3dSvg(r)}<p class="muted" style="font-size:12px;margin-top:6px">Vue isométrique : banches sur les faces visibles. Le plan 2D ci-dessous reste le document complet (toutes faces + refends).</p></div>
-   <div class="card hl"><h3>Calepinage / plan de rotation des banches (2D)</h3>${methSvg(r)}
+   ${r?`<div class="card hl"><h3>Affichage par jour</h3><div class="wrap no-print">${['Tous'].concat(Array.from({length:r.jours},(_,i)=>'Jour '+(i+1))).map((lbl,i)=>`<button class="btn sm ${((MR.rotDay||0)===i)?'':'sec'}" data-rd="${i}">${lbl}</button>`).join('')}</div><p class="muted" style="font-size:12px;margin-top:6px">Sélectionne un jour pour n'afficher que ses banches (les autres passent en gris), sur la 3D et le plan 2D.</p></div>
+   <div class="card hl"><h3>Vue 3D du calepinage</h3>${iso3dSvg(r,MR.rotDay||0)}<p class="muted" style="font-size:12px;margin-top:6px">Vue isométrique : banches sur les faces visibles. Le plan 2D ci-dessous reste le document complet (toutes faces + refends).</p></div>
+   <div class="card hl"><h3>Calepinage / plan de rotation des banches (2D)</h3>${methSvg(r,MR.rotDay||0)}
      <div class="kpis" style="margin-top:12px">
       <div class="kpi"><div class="v">${r.n}</div><div class="l">banches (panneaux)</div></div>
       <div class="kpi"><div class="v">${r.poses}</div><div class="l">poses (banchées)</div></div>
@@ -967,13 +969,17 @@ function rMethRot(v,back){
       <div class="kpi"><div class="v">${r.passerelles}</div><div class="l">passerelles</div></div></div></div>
      <div class="card"><h3>Détail des prestations</h3><ol style="margin:0;padding-left:20px;line-height:1.8">${r.prestations.map(x=>`<li>${esc(x)}</li>`).join('')}</ol></div>
      <div class="card"><h3>Quantitatif (métré)</h3><table class="t">${r.quant.map(q=>`<tr><td>${esc(q[0])}</td><td style="text-align:right">${fmt(q[1],q[2])}</td></tr>`).join('')}</table></div>
+     <div class="card"><h3>Longueurs et volumes de voiles — par jour</h3><table class="t"><thead><tr><th>Jour</th><th style="text-align:right">Banches</th><th style="text-align:right">Linéaire</th><th style="text-align:right">Coffrage</th><th style="text-align:right">Béton</th></tr></thead><tbody>
+       ${r.parJour.map(d=>`<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${colJour(d.jour)};margin-right:5px"></span>Jour ${d.jour}</td><td style="text-align:right">${d.nb}</td><td style="text-align:right">${nf.format(d.lineaire)} ml</td><td style="text-align:right">${nf0.format(d.surface)} m²</td><td style="text-align:right">${nf.format(d.volume)} m³</td></tr>`).join('')}
+       <tr><td><b>Total</b></td><td style="text-align:right"><b>${r.n}</b></td><td style="text-align:right"><b>${nf.format(r.lineaire)} ml</b></td><td style="text-align:right"><b>${nf0.format(r.coffrage)} m²</b></td><td style="text-align:right"><b>${nf.format(r.beton)} m³</b></td></tr></tbody></table></div>
      <div class="card"><h3>Matériaux & prix</h3><table class="t"><thead><tr><th>Désignation</th><th style="text-align:right">Qté</th><th style="text-align:right">PU</th><th style="text-align:right">Total</th></tr></thead><tbody>
        ${r.materiaux.map(m=>`<tr><td>${esc(m[0])}</td><td style="text-align:right">${fmt(m[1],m[2])}</td><td style="text-align:right">${eur0(m[3])}</td><td style="text-align:right">${eur0(m[4])}</td></tr>`).join('')}
        <tr><td colspan="3"><b>Total estimé (gros œuvre voiles)</b></td><td style="text-align:right"><b style="color:var(--c)">${eur0(r.total_eur)}</b></td></tr></tbody></table>
        <p class="muted" style="font-size:12px;margin-top:6px">Les quantités (banches, ml, béton, coffrage, passerelles) sont calculées sur la géométrie. Le ratio acier (70 kg/m³) et les prix unitaires sont <b>indicatifs, à caler</b> avec ton BET et tes fournisseurs.</p></div>
      <div class="card"><h3>Séquence des poses</h3><div style="max-height:240px;overflow:auto"><table class="t"><thead><tr><th>Banche</th><th>Pose</th><th>Jour</th><th style="text-align:right">Long.</th></tr></thead><tbody>${r.banches.map(b=>`<tr><td>${b.idx}</td><td>${b.pose}</td><td>Jour ${b.jour}</td><td style="text-align:right">${nf.format(b.long)} m</td></tr>`).join('')}</tbody></table></div></div>`:''}`;
   wireM('rot',v);
-  $('#m-go',v).onclick=()=>{$$('[data-mk]',v).forEach(el=>MP.rot[el.dataset.mk]=num(el.value));MR.rot=methRotation(MP.rot);render();};
+  $$('[data-rd]',v).forEach(b=>b.onclick=()=>{MR.rotDay=+b.dataset.rd;render();window.scrollTo(0,0);});
+  $('#m-go',v).onclick=()=>{$$('[data-mk]',v).forEach(el=>MP.rot[el.dataset.mk]=num(el.value));MR.rotDay=0;MR.rot=methRotation(MP.rot);render();};
 }
 
 function rMethReha(v,back){
