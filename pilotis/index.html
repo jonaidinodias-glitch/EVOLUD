@@ -87,6 +87,7 @@ dialog::backdrop{background:rgba(5,8,16,.6)}
 .dlg-f{padding:12px 16px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--l);display:flex;gap:8px;justify-content:flex-end;position:sticky;bottom:0;background:var(--p)}
 .sign{text-align:center;color:var(--m);font-size:11px;opacity:.6;padding:16px 10px 2px}
 .fab{position:fixed;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:45;width:52px;height:52px;border-radius:50%;border:0;background:var(--c);color:#1a1205;font-size:26px;box-shadow:0 6px 18px rgba(201,162,75,.35)}
+@media print{#nav,#fab,header.top,.btn,.no-print{display:none!important}#app{padding:0;max-width:100%}.card{border:1px solid #ccc;background:#fff;color:#000;break-inside:avoid}body{background:#fff;color:#000}}
 .seg{display:flex;background:#0c1526;border:1px solid var(--l);border-radius:10px;padding:3px;gap:3px;margin-bottom:12px;overflow:auto}
 .seg button{flex:1;border:0;background:none;color:var(--m);padding:8px;border-radius:8px;font-weight:700;font-size:13px;white-space:nowrap}
 .seg button.on{background:#1b2740;color:var(--c)}
@@ -99,7 +100,7 @@ dialog::backdrop{background:rgba(5,8,16,.6)}
 <div id="login">
   <div class="box">
     <h1>PILOTIS</h1>
-    <div class="eb">Devis · Chantiers · Appels d'offres · Méthodes</div>
+    <div class="eb">AO · Devis · Chantiers · Méthodes · Études</div>
     <label for="lu">Identifiant</label>
     <input id="lu" autocomplete="username" autocapitalize="none" spellcheck="false">
     <label for="lp">Mot de passe</label>
@@ -125,6 +126,7 @@ dialog::backdrop{background:rgba(5,8,16,.6)}
   <button data-go="devis"><span class="ic">📄</span>Devis</button>
   <button data-go="chantiers"><span class="ic">🏗️</span>Chantiers</button>
   <button data-go="methode"><span class="ic">📐</span>Méthodes</button>
+  <button data-go="etudes"><span class="ic">📊</span>Études</button>
   <button data-go="entreprise"><span class="ic">⚙️</span>Réglages</button>
 </nav>
 
@@ -155,10 +157,20 @@ function seed(){return{
   user:{login:'admin',pwd:'pilotis'},
   ent:{nom:'',siret:'',adresse:'',cp:'',ville:'',tel:'',email:'',coutH:40,fg:15,marge:5,tva:20,seuilCharge:80,
        mentions:'Règlement à 30 jours. Pénalités de retard : 3× le taux légal. Assurance décennale souscrite.'},
-  affaires:[], ao:[]
+  affaires:[], ao:[],
+  typo:defaultTypo(), diffus:{taskCols:[],logements:[],params:{start:'2026-07-08',cadence:5},durees:defaultDurees()}
 };}
+function defaultTypo(){return [
+  {id:'occupe',nom:'Réhabilitation site occupé',fraisCh:4,fg:10,alea:5,marge:5,cadence:-25,note:'Baisse de cadence, protections, nettoyage, RDV manqués'},
+  {id:'vide',nom:'Réhabilitation site vide (ERBM)',fraisCh:3,fg:10,alea:7,marge:6,cadence:0,note:'Aléas de diagnostic'},
+  {id:'lourde',nom:'Réhabilitation lourde',fraisCh:5,fg:11,alea:12,marge:7,cadence:-10,note:'Provision aléas élevée, régies, clauses de découverte'},
+  {id:'neuf',nom:'Logement collectif neuf',fraisCh:4,fg:9,alea:4,marge:6,cadence:0,note:'Ratios au m² SDP/SHAB, aléas de sol'},
+  {id:'diffus',nom:'Réhabilitation site diffus',fraisCh:3,fg:10,alea:6,marge:6,cadence:-15,note:'Prix par logement et par tâche, temps de trajet, accès'}
+];}
+function defaultDurees(){return {'TRAPPE':0.5,'MEXT':1,'DETALONNAGE':0.5,'RAMPANT':1,'TOITURE PLATE':2,'GARDE CORPS':1.5,'DIAG':0.5,'APL':0.5,'SOUFFLAGE':1,'VMC':1};}
+function ensureDB(r){if(!r.typo)r.typo=defaultTypo();if(!r.diffus)r.diffus={taskCols:[],logements:[],params:{start:'2026-07-08',cadence:5},durees:defaultDurees()};if(!r.diffus.durees)r.diffus.durees=defaultDurees();if(!r.reception)r.reception=[];return r;}
+function load(){try{const r=JSON.parse(localStorage.getItem(KEY));if(r&&r.ent)return ensureDB(r);}catch(e){}return ensureDB(seed());}
 let DB=load();
-function load(){try{const r=JSON.parse(localStorage.getItem(KEY));if(r&&r.ent)return r;}catch(e){}return seed();}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(DB));}catch(e){toast('Mémoire pleine — exporte une sauvegarde');}}
 
 /* ---------- calcul devis ---------- */
@@ -235,7 +247,7 @@ function detecteDPGF(feuilles){
 
 /* ---------- navigation ---------- */
 let TAB='accueil';
-const TITRES={accueil:'Accueil',ao:'Appels d\'offres',devis:'Devis',chantiers:'Chantiers',methode:'Bureau des méthodes',entreprise:'Réglages'};
+const TITRES={accueil:'Accueil',ao:'Appels d\'offres',devis:'Devis',chantiers:'Chantiers',methode:'Bureau des méthodes',etudes:'Études & pilotage',entreprise:'Réglages'};
 function go(t){TAB=t;$$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.go===t));$('#title').textContent=TITRES[t];render();window.scrollTo(0,0);}
 $$('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.go));
 
@@ -245,6 +257,7 @@ function render(){const v=$('#view');$('#fab').classList.add('hide');
   if(TAB==='devis')return rDevis(v);
   if(TAB==='chantiers')return rChantiers(v);
   if(TAB==='methode')return rMethode(v);
+  if(TAB==='etudes')return rEtudes(v);
   if(TAB==='entreprise')return rEnt(v);
 }
 
@@ -552,7 +565,7 @@ function rEnt(v){
      <div class="wrap"><button class="btn sec sm" id="e-exp">⬇️ Exporter</button>
      <label class="btn sec sm" style="display:inline-flex">⬆️ Importer<input type="file" id="e-imp" accept="application/json" hidden></label>
      <button class="btn sec sm" id="e-pwd">🔒 Mot de passe</button></div></div>
-   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v2.0 · données sur cet appareil · Conçu et développé par Saïd Oufqir</p>`;
+   <p class="muted" style="font-size:12px;text-align:center">PILOTIS édition web v2.1 · données sur cet appareil · Conçu et développé par Saïd Oufqir</p>`;
   $('#e-save',v).onclick=()=>{Object.assign(e,{nom:$('#e-nom').value,siret:$('#e-siret').value,tel:$('#e-tel').value,adresse:$('#e-adr').value,cp:$('#e-cp').value,ville:$('#e-ville').value,mentions:$('#e-ment').value,coutH:num($('#e-ch').value),fg:num($('#e-fg').value),marge:num($('#e-mg').value),tva:num($('#e-tva').value),seuilCharge:num($('#e-sc').value)});save();toast('Enregistré');};
   $('#e-exp',v).onclick=()=>{const b=new Blob([JSON.stringify(DB,null,2)],{type:'application/json'});const u=URL.createObjectURL(b);const x=document.createElement('a');x.href=u;x.download='pilotis_sauvegarde_'+today()+'.json';x.click();};
   $('#e-imp',v).onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const o=JSON.parse(r.result);if(!o.ent)throw 0;if(confirm('Remplacer toutes les données ?')){DB=o;save();render();toast('Importé');}}catch(e){toast('Fichier invalide');}};r.readAsText(f);};
@@ -814,6 +827,328 @@ function rMethGrue(v,back){
      ${res.map(g=>`<tr style="${g.ok?'':'opacity:.5'}"><td><b>${esc(g.nom)}</b><br><small class="muted">${g.marque}</small></td><td style="text-align:right">${nf.format(g.cap_max)} t</td><td style="text-align:right">${nf.format(g.portee)} m</td><td style="text-align:right">${nf.format(g.cap_reach)} t</td><td style="text-align:right">${g.ok?'<span class="pill p-go">OK</span>':'<span class="pill p-nogo">non</span>'}</td></tr>`).join('')}</tbody></table>
      <p class="muted" style="font-size:12px;margin-top:8px">Capacité au rayon approchée = min(charge max ; charge en bout × portée / rayon). À confirmer sur l'abaque du fabricant selon le mouflage.</p></div>`:''}`;
   $('#m-go',v).onclick=()=>{p.Lx=num($('#g-lx',v).value);p.Ly=num($('#g-ly',v).value);p.charge=num($('#g-c',v).value);p.reach=num($('#g-r',v).value)||+(Math.hypot(p.Lx,p.Ly)+4).toFixed(1);MR.grue=methGrue(p.reach,p.charge);render();};
+}
+
+/* ================================================================
+   POLE ÉTUDES & PILOTAGE — modules du cahier des charges
+   100% navigateur. Valeurs par défaut = indicatives, paramétrables.
+   Conçu et développé par Saïd Oufqir.
+   ================================================================ */
+let ESUB='hub';
+const EP={
+  gonogo:{seuil:60,crit:[['Solvabilité MOA',20,7],['Type de contrat / risque',15,6],['Risques sol / existant',12,5],['Délai & pénalités',13,6],['Plan de charge',15,7],['Concurrence',10,5],['Marge visée',15,7]]},
+  prix:{mo:0,mat:0,matl:0,st:0,fraisCh:4,fg:10,alea:5,marge:6,assur:1.5,caution:0.8,typo:'occupe'},
+  struct:{surface:300,niveaux:3,lineaire:200,hauteur:2.7,ep_voile:0.18,ep_plancher:0.20,ratio_voile:70,ratio_plancher:90},
+  plan:{start:today(),phases:[['Installation / protections',10],['Curage / dépose',20],['Gros œuvre / reprises',25],['Second œuvre',40],['Finitions',20],['OPR / réception',10]]},
+  achats:{lot:'',offres:[['',0],['',0],['',0]]},
+  juri:{marche:0,mois:12,retenue:5},
+  transfert:{pv:0,objectif:0,chk:{}}
+};
+const E_OUTILS=[
+  ['diffus','📍','Diffus — logement par logement','Import Excel, règles de comptage, calendrier semaine/semaine, export'],
+  ['gonogo','🚦','Go / No-Go pondéré','Grille de critères pondérés → score & recommandation'],
+  ['prix','💶','Étude de prix complète','Déboursé → frais chantier, FG, aléas, marge, assurances, sensibilité'],
+  ['typo','🏷️','Typologies & coefficients','5 typologies, coefficients correcteurs paramétrables'],
+  ['struct','🏛️','Bureau d\'études structure','Prédimensionnement : volumes béton exacts, ratios acier'],
+  ['plan','📅','Planning directeur','Phases, durées, calendrier, jalons'],
+  ['achats','🛒','Achats & comparatif','Comparatif d\'offres sous-traitants / fournisseurs'],
+  ['qse','🦺','QSE','PPSPS, PAQ et risques par typologie (listes de référence)'],
+  ['juri','⚖️','Juridique & finance','Trésorerie, situations de travaux, assurances, cautions'],
+  ['transfert','🔁','Transfert études → travaux','Checklist + budget objectif vs prix de vente = marge'],
+  ['bim','🧩','BIM & données','Convention BIM, LOD, DOE numérique (checklist)'],
+  ['reception','✅','Réception & GPA','Réserves, levée, garantie de parfait achèvement']
+];
+function rEtudes(v){
+  if(ESUB==='hub'){
+    v.innerHTML=`<div class="eb">Réponse AO · études · exécution</div><h1>Études & pilotage</h1>
+     <p class="muted" style="margin-top:-6px">Tout le cycle d'une opération, pour les 5 typologies (occupé, vide/ERBM, lourde, neuf, diffus).</p>
+     <div class="list">${E_OUTILS.map(o=>`<div class="fileItem" data-e="${o[0]}"><div class="ic">${o[1]}</div><div class="main"><b>${o[2]}</b><small class="muted">${o[3]}</small></div><div class="muted">›</div></div>`).join('')}</div>
+     <p class="note" style="margin-top:12px">Les volumes et débits officiels sont exacts. Les coefficients, ratios, cadences et durées sont des <b>valeurs de référence paramétrables</b> à caler avec tes données internes. Rien de réglementaire n'est inventé : ce qui doit être vérifié est signalé.</p>`;
+    $$('[data-e]',v).forEach(el=>el.onclick=()=>{ESUB=el.dataset.e;render();window.scrollTo(0,0);});
+    return;
+  }
+  const back=`<p><a href="#" id="e-back" class="muted no-print">← Pôle Études & pilotage</a></p>`;
+  ({diffus:rEtDiffus,gonogo:rEtGonogo,prix:rEtPrix,typo:rEtTypo,struct:rEtStruct,plan:rEtPlanning,achats:rEtAchats,qse:rEtQSE,juri:rEtJuri,transfert:rEtTransfert,bim:rEtBIM,reception:rEtReception}[ESUB])(v,back);
+  const b=$('#e-back',v);if(b)b.onclick=e=>{e.preventDefault();ESUB='hub';render();};
+}
+const noteE=t=>`<p class="note" style="border-left:3px solid var(--c)">${t}</p>`;
+
+/* ===== DIFFUS — logement par logement ===== */
+const DIFFUS_HORS=['SOUFFLAGE','VMC'];
+const normC=v=>String(v==null?'':v).trim().toLowerCase();
+const estTache=v=>normC(v)==='non';
+function diffExclu(log){return Object.values(log.cells).some(x=>normC(x).includes('diag compl'));}
+function diffNb(log,cols){return cols.filter(c=>DIFFUS_HORS.indexOf(c.toUpperCase())<0&&estTache(log.cells[c])).length;}
+function diffDuree(log,cols,durees){return cols.reduce((s,c)=>s+(estTache(log.cells[c])?num(durees[c.toUpperCase()]||0):0),0);}
+function diffTries(){const d=DB.diffus;return d.logements.filter(l=>!diffExclu(l)).map(l=>({...l,nb:diffNb(l,d.taskCols),dur:diffDuree(l,d.taskCols,d.durees)})).sort((a,b)=>String(a.adresse).localeCompare(String(b.adresse))||a.nb-b.nb);}
+function diffSemaines(){const d=DB.diffus,tri=diffTries(),cad=Math.max(1,Math.floor(num(d.params.cadence)||5)),base=new Date(d.params.start||'2026-07-08');const sem=[];for(let i=0;i<tri.length;i+=cad){const dt=new Date(base);dt.setDate(dt.getDate()+7*(sem.length));sem.push({n:sem.length+1,date:dt.toISOString().slice(0,10),logements:tri.slice(i,i+cad)});}return sem;}
+async function diffImport(file){
+  try{await charger('xlsx');const buf=await file.arrayBuffer();const wb=XLSX.read(buf,{type:'array'});
+    const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,blankrows:false,defval:''});
+    if(!rows.length){toast('Feuille vide');return;}
+    const head=rows[0].map(h=>String(h).trim());
+    const adrIdx=head.findIndex(h=>/adresse|rue|bât|bat|immeuble/i.test(h));
+    const logIdx=head.findIndex(h=>/logement|logt|appart|lot|n°|numero|numéro|porte/i.test(h));
+    const taskCols=head.map((h,i)=>({h,i})).filter(x=>x.h&&x.i!==adrIdx&&x.i!==logIdx).map(x=>x.h);
+    const logements=[];
+    for(let r=1;r<rows.length;r++){const row=rows[r];if(!row.join('').trim())continue;
+      const cells={};head.forEach((h,i)=>{if(h&&i!==adrIdx&&i!==logIdx)cells[h]=row[i];});
+      logements.push({adresse:adrIdx>=0?String(row[adrIdx]||''):'(sans adresse)',logement:logIdx>=0?String(row[logIdx]||''):String(r),cells,statut:''});}
+    DB.diffus.taskCols=taskCols;DB.diffus.logements=logements;save();toast(logements.length+' logements importés');render();
+  }catch(e){toast('Import impossible : '+e.message);}
+}
+function diffExport(){
+  const d=DB.diffus,tri=diffTries();
+  charger('xlsx').then(()=>{
+    const head=['Adresse','Logement','Nb tâches','Durée (h)','Statut',...d.taskCols];
+    const aoa=[head,...tri.map(l=>[l.adresse,l.logement,l.nb,l.dur,l.statut||'',...d.taskCols.map(c=>l.cells[c])])];
+    const ws=XLSX.utils.aoa_to_sheet(aoa);
+    const cal=[['Semaine','Date début','Adresse','Logement','Nb tâches']];diffSemaines().forEach(s=>s.logements.forEach(l=>cal.push([s.n,frd(s.date),l.adresse,l.logement,l.nb])));
+    const ws2=XLSX.utils.aoa_to_sheet(cal);
+    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Logements');XLSX.utils.book_append_sheet(wb,ws2,'Calendrier');
+    XLSX.writeFile(wb,'PILOTIS_diffus_'+today()+'.xlsx');
+  });
+}
+function rEtDiffus(v,back){
+  const d=DB.diffus,n=d.logements.length,tri=diffTries(),exclus=d.logements.filter(diffExclu).length,sem=n?diffSemaines():[];
+  const totTach=tri.reduce((s,l)=>s+l.nb,0);
+  v.innerHTML=`${back}<div class="eb">Réhabilitation site diffus</div><h1>Logement par logement</h1>
+   ${noteE("Règles de comptage : seules les cellules « non » = tâche à faire ; « ? » et vides = non concerné ; les logements « Diag compl » sont exclus ; SOUFFLAGE et VMC ne comptent pas dans la cadence.")}
+   <div class="card no-print"><h3>1 · Importer le fichier Excel</h3>
+     <label class="btn block sec" style="display:flex">⬆️ Choisir un fichier Excel (.xlsx)<input type="file" id="d-imp" accept=".xlsx,.xls,.csv" hidden></label>
+     <p class="muted" style="font-size:12px;margin-top:8px">Colonnes attendues : une colonne adresse, une colonne logement, puis une colonne par tâche (TRAPPE, MEXT, DÉTALONNAGE, RAMPANT, TOITURE PLATE, GARDE CORPS, DIAG, APL, SOUFFLAGE…).</p></div>
+   ${n?`<div class="card no-print"><h3>2 · Cadence & démarrage</h3><div class="grid2">
+     <div><label class="f">Date de démarrage</label><input class="i" type="date" id="d-start" value="${d.params.start}"></div>
+     <div><label class="f">Logements / semaine</label><input class="i" type="number" id="d-cad" value="${d.params.cadence}"></div></div>
+     <button class="btn block" id="d-apply" style="margin-top:10px">Recalculer le calendrier</button></div>
+   <div class="kpis"><div class="kpi"><div class="v">${tri.length}</div><div class="l">logements à traiter</div></div>
+     <div class="kpi"><div class="v">${totTach}</div><div class="l">tâches (hors soufflage/VMC)</div></div>
+     <div class="kpi"><div class="v">${sem.length}</div><div class="l">semaines</div></div>
+     <div class="kpi"><div class="v">${exclus}</div><div class="l">exclus (Diag compl)</div></div></div>
+   <div class="card"><div class="row no-print" style="justify-content:space-between"><h3 style="margin:0">Logements (triés par adresse puis nb de tâches)</h3></div>
+     <div style="max-height:320px;overflow:auto"><table class="t"><thead><tr><th>Adresse</th><th>Logt</th><th style="text-align:right">Tâches</th><th style="text-align:right">Durée</th><th>Suivi</th></tr></thead><tbody>
+     ${tri.map((l,i)=>`<tr><td>${esc(l.adresse)}</td><td>${esc(l.logement)}</td><td style="text-align:right">${l.nb}</td><td style="text-align:right">${nf.format(l.dur)} h</td><td><select class="i no-print" data-st="${i}" style="padding:4px;font-size:12px"><option value="">—</option>${['réalisé','reporté','refusé'].map(s=>`<option ${l.statut===s?'selected':''}>${s}</option>`).join('')}</select><span class="print-only" style="display:none">${esc(l.statut||'')}</span></td></tr>`).join('')}</tbody></table></div>
+     ${(()=>{const r=tri.filter(l=>l.statut==='réalisé').length,tot=tri.filter(l=>l.statut).length;return tot?`<p class="muted" style="font-size:12px;margin-top:8px">RDV honorés : <b>${nf0.format(r/tot*100)} %</b> (${r}/${tot} traités)</p>`:'';})()}</div>
+   <div class="card"><h3>Calendrier semaine par semaine</h3>${sem.map(s=>`<div style="padding:8px 0;border-bottom:1px solid var(--l)"><b style="color:var(--c)">Semaine ${s.n}</b> · ${frd(s.date)} <span class="muted">(${s.logements.length} logts)</span><div class="muted" style="font-size:13px;margin-top:4px">${s.logements.map(l=>esc(l.adresse)+' '+esc(l.logement)+' ('+l.nb+')').join(' · ')}</div></div>`).join('')}</div>
+   <div class="card no-print"><h3>Grille de durées par tâche (h) — indicatives</h3><div class="grid3">${Object.keys(d.durees).map(k=>`<div><label class="f">${esc(k)}</label><input class="i" type="number" step="any" data-dur="${k}" value="${d.durees[k]}"></div>`).join('')}</div><button class="btn sm" id="d-dur" style="margin-top:8px">Enregistrer les durées</button></div>
+   <div class="wrap no-print"><button class="btn" id="d-xls">⬇️ Export Excel</button><button class="btn sec" id="d-pdf">🖨️ Imprimer / PDF</button></div>`
+   :'<p class="muted">Importe un fichier Excel pour commencer.</p>'}`;
+  $('#d-imp',v).onchange=e=>{const f=e.target.files[0];if(f)diffImport(f);};
+  if(n){
+    $('#d-apply',v).onclick=()=>{d.params.start=$('#d-start').value||d.params.start;d.params.cadence=num($('#d-cad').value)||5;save();render();};
+    $$('[data-st]',v).forEach(s=>s.onchange=()=>{tri[+s.dataset.st];const li=d.logements.find(x=>x.adresse===tri[+s.dataset.st].adresse&&x.logement===tri[+s.dataset.st].logement);if(li){li.statut=s.value;save();}});
+    $('#d-dur',v).onclick=()=>{$$('[data-dur]',v).forEach(i=>d.durees[i.dataset.dur]=num(i.value));save();toast('Durées enregistrées');render();};
+    $('#d-xls',v).onclick=diffExport;
+    $('#d-pdf',v).onclick=()=>window.print();
+  }
+}
+
+/* ===== GO / NO-GO pondéré ===== */
+function rEtGonogo(v,back){
+  const g=EP.gonogo,poids=g.crit.reduce((s,c)=>s+c[1],0);
+  const score=poids?g.crit.reduce((s,c)=>s+c[1]*c[2]/10,0)/poids*100:0;
+  const reco=score>=g.seuil?'<span class="pill p-go">GO</span>':score>=g.seuil-15?'<span class="pill p-rev">À étudier</span>':'<span class="pill p-nogo">NO-GO</span>';
+  v.innerHTML=`${back}<div class="eb">Pipeline commercial</div><h1>Go / No-Go pondéré</h1>
+   ${noteE("Note chaque critère de 0 à 10 et ajuste les poids. Le score pondéré et la recommandation sont indicatifs — la décision reste la tienne.")}
+   <div class="card"><table class="t"><thead><tr><th>Critère</th><th style="text-align:right">Poids</th><th style="text-align:right">Note /10</th></tr></thead><tbody>
+   ${g.crit.map((c,i)=>`<tr><td>${esc(c[0])}</td><td style="text-align:right;width:80px"><input class="i" type="number" data-gp="${i}" value="${c[1]}" style="padding:5px"></td><td style="text-align:right;width:80px"><input class="i" type="number" min="0" max="10" data-gn="${i}" value="${c[2]}" style="padding:5px"></td></tr>`).join('')}</tbody></table>
+   <div class="grid2" style="margin-top:10px"><div><label class="f">Seuil GO (score /100)</label><input class="i" type="number" id="g-seuil" value="${g.seuil}"></div></div>
+   <button class="btn block" id="g-go" style="margin-top:10px">Calculer</button></div>
+   <div class="card hl"><h3>Résultat</h3><div class="v" style="font-size:30px;font-weight:800;color:var(--c)">${nf0.format(score)}/100 ${reco}</div>
+   <p class="muted" style="font-size:12px;margin-top:6px">Score = Σ(poids × note/10) / Σ poids × 100. Poids total ${poids}.</p></div>`;
+  $$('[data-gp]',v).forEach(i=>i.onchange=()=>{g.crit[+i.dataset.gp][1]=num(i.value);});
+  $$('[data-gn]',v).forEach(i=>i.onchange=()=>{g.crit[+i.dataset.gn][2]=Math.max(0,Math.min(10,num(i.value)));});
+  $('#g-seuil',v).onchange=e=>g.seuil=num(e.target.value);
+  $('#g-go',v).onclick=()=>{$$('[data-gp]',v).forEach(i=>g.crit[+i.dataset.gp][1]=num(i.value));$$('[data-gn]',v).forEach(i=>g.crit[+i.dataset.gn][2]=Math.max(0,Math.min(10,num(i.value))));render();};
+}
+
+/* ===== ÉTUDE DE PRIX complète ===== */
+function prixCalc(p){
+  const ds=num(p.mo)+num(p.mat)+num(p.matl)+num(p.st);
+  const apresCh=ds*(1+num(p.fraisCh)/100), apresFG=apresCh*(1+num(p.fg)/100), apresAlea=apresFG*(1+num(p.alea)/100), apresMarge=apresAlea*(1+num(p.marge)/100);
+  const assur=apresMarge*num(p.assur)/100, caution=apresMarge*num(p.caution)/100, pv=apresMarge+assur+caution;
+  return {ds,apresCh,apresFG,apresAlea,apresMarge,assur,caution,pv,marge_eur:pv-ds,marge_pct:ds?(pv-ds)/pv*100:0};
+}
+function rEtPrix(v,back){
+  const p=EP.prix,r=prixCalc(p),typo=DB.typo;
+  v.innerHTML=`${back}<div class="eb">Étude de prix</div><h1>Déboursé → prix de vente</h1>
+   ${noteE("Les pourcentages (frais de chantier, FG, aléas, marge, assurances, cautions) sont paramétrables. Charge une typologie pour pré-remplir les coefficients, puis ajuste.")}
+   <div class="card"><h3>Typologie</h3><div class="row"><select class="i" id="p-typo">${typo.map(t=>`<option value="${t.id}" ${p.typo===t.id?'selected':''}>${esc(t.nom)}</option>`).join('')}</select><button class="btn sm" id="p-load">Charger coeff.</button></div></div>
+   <div class="card"><h3>Déboursé sec</h3><div class="grid2">
+    <div><label class="f">Main-d'œuvre €</label><input class="i" type="number" data-pk="mo" value="${p.mo}"></div>
+    <div><label class="f">Matériaux €</label><input class="i" type="number" data-pk="mat" value="${p.mat}"></div>
+    <div><label class="f">Matériel €</label><input class="i" type="number" data-pk="matl" value="${p.matl}"></div>
+    <div><label class="f">Sous-traitance €</label><input class="i" type="number" data-pk="st" value="${p.st}"></div></div></div>
+   <div class="card"><h3>Coefficients (%)</h3><div class="grid3">
+    ${[['fraisCh','Frais chantier'],['fg','Frais généraux'],['alea','Aléas'],['marge','Marge'],['assur','Assurances'],['caution','Cautions']].map(c=>`<div><label class="f">${c[1]}</label><input class="i" type="number" step="any" data-pk="${c[0]}" value="${p[c[0]]}"></div>`).join('')}</div>
+    <button class="btn block" id="p-go" style="margin-top:10px">Calculer le prix de vente</button></div>
+   <div class="card hl"><h3>Résultat</h3>
+    <table class="t"><tr><td>Déboursé sec</td><td style="text-align:right">${eur(r.ds)}</td></tr>
+    <tr><td>+ Frais de chantier</td><td style="text-align:right">${eur(r.apresCh)}</td></tr>
+    <tr><td>+ Frais généraux</td><td style="text-align:right">${eur(r.apresFG)}</td></tr>
+    <tr><td>+ Aléas</td><td style="text-align:right">${eur(r.apresAlea)}</td></tr>
+    <tr><td>+ Marge</td><td style="text-align:right">${eur(r.apresMarge)}</td></tr>
+    <tr><td>+ Assurances + cautions</td><td style="text-align:right">${eur(r.assur+r.caution)}</td></tr>
+    <tr><td><b>Prix de vente HT</b></td><td style="text-align:right"><b style="color:var(--c)">${eur(r.pv)}</b></td></tr>
+    <tr><td>Marge dégagée</td><td style="text-align:right">${eur(r.marge_eur)} (${nf.format(r.marge_pct)} %)</td></tr></table></div>
+   <div class="card"><h3>Analyse de sensibilité</h3><table class="t"><thead><tr><th>Scénario</th><th style="text-align:right">PV HT</th><th style="text-align:right">Marge %</th></tr></thead><tbody>
+    ${[0,5,10].map(x=>{const r2=prixCalc({...p,mo:num(p.mo)*(1+x/100),mat:num(p.mat)*(1+x/100),matl:num(p.matl)*(1+x/100),st:num(p.st)*(1+x/100)});return `<tr><td>Déboursé +${x}%</td><td style="text-align:right">${eur(r2.pv)}</td><td style="text-align:right">${nf.format(r2.marge_pct)} %</td></tr>`;}).join('')}</tbody></table>
+    <p class="muted" style="font-size:12px;margin-top:6px">Simule une hausse du déboursé (acier, énergie, MO…) à prix de vente inchangé.</p></div>`;
+  const grab=()=>$$('[data-pk]',v).forEach(i=>p[i.dataset.pk]=num(i.value));
+  $('#p-typo',v).onchange=e=>p.typo=e.target.value;
+  $('#p-load',v).onclick=()=>{const t=typo.find(x=>x.id===p.typo);if(t){p.fraisCh=t.fraisCh;p.fg=t.fg;p.alea=t.alea;p.marge=t.marge;}render();};
+  $('#p-go',v).onclick=()=>{grab();render();};
+}
+
+/* ===== TYPOLOGIES & coefficients ===== */
+function rEtTypo(v,back){
+  const t=DB.typo;
+  v.innerHTML=`${back}<div class="eb">Moteur de règles</div><h1>Typologies & coefficients</h1>
+   ${noteE("Coefficients correcteurs par typologie — <b>valeurs par défaut indicatives, à caler</b> avec les données internes de l'entreprise. Rien n'est codé en dur : ces valeurs pilotent l'étude de prix.")}
+   ${t.map((x,i)=>`<div class="card"><h3>${esc(x.nom)}</h3><div class="grid3">
+    <div><label class="f">Frais chantier %</label><input class="i" type="number" step="any" data-tk="${i}.fraisCh" value="${x.fraisCh}"></div>
+    <div><label class="f">Frais généraux %</label><input class="i" type="number" step="any" data-tk="${i}.fg" value="${x.fg}"></div>
+    <div><label class="f">Aléas %</label><input class="i" type="number" step="any" data-tk="${i}.alea" value="${x.alea}"></div>
+    <div><label class="f">Marge %</label><input class="i" type="number" step="any" data-tk="${i}.marge" value="${x.marge}"></div>
+    <div><label class="f">Impact cadence %</label><input class="i" type="number" step="any" data-tk="${i}.cadence" value="${x.cadence}"></div></div>
+    <p class="muted" style="font-size:12px;margin-top:6px">${esc(x.note)}</p></div>`).join('')}
+   <button class="btn block" id="t-save">Enregistrer les coefficients</button>`;
+  $('#t-save',v).onclick=()=>{$$('[data-tk]',v).forEach(i=>{const[idx,key]=i.dataset.tk.split('.');t[+idx][key]=num(i.value);});save();toast('Coefficients enregistrés');};
+}
+
+/* ===== BE STRUCTURE (prédimensionnement) ===== */
+function rEtStruct(v,back){
+  const p=EP.struct,n=Math.max(1,Math.floor(num(p.niveaux)));
+  const v_plancher=num(p.surface)*num(p.ep_plancher)*n, v_voiles=num(p.lineaire)*num(p.hauteur)*num(p.ep_voile)*n;
+  const beton=v_plancher+v_voiles, acier=v_voiles*num(p.ratio_voile)+v_plancher*num(p.ratio_plancher);
+  v.innerHTML=`${back}<div class="eb">Bureau d'études structure</div><h1>Prédimensionnement</h1>
+   ${noteE("<b>Prédimensionnement</b> au ratio — ce n'est pas une note de calcul réglementaire. Les ratios kg/m³ sont paramétrables ; la note de calcul reste du ressort du BET structure.")}
+   <div class="card"><div class="grid2">
+    <div><label class="f">Surface plancher / niveau (m²)</label><input class="i" type="number" step="any" data-sk="surface" value="${p.surface}"></div>
+    <div><label class="f">Niveaux</label><input class="i" type="number" data-sk="niveaux" value="${p.niveaux}"></div>
+    <div><label class="f">Linéaire de voiles (m)</label><input class="i" type="number" step="any" data-sk="lineaire" value="${p.lineaire}"></div>
+    <div><label class="f">Hauteur (m)</label><input class="i" type="number" step="any" data-sk="hauteur" value="${p.hauteur}"></div>
+    <div><label class="f">Épaisseur voile (m)</label><input class="i" type="number" step="any" data-sk="ep_voile" value="${p.ep_voile}"></div>
+    <div><label class="f">Épaisseur plancher (m)</label><input class="i" type="number" step="any" data-sk="ep_plancher" value="${p.ep_plancher}"></div>
+    <div><label class="f">Ratio acier voile (kg/m³)</label><input class="i" type="number" step="any" data-sk="ratio_voile" value="${p.ratio_voile}"></div>
+    <div><label class="f">Ratio acier plancher (kg/m³)</label><input class="i" type="number" step="any" data-sk="ratio_plancher" value="${p.ratio_plancher}"></div></div>
+    <button class="btn block" id="s-go" style="margin-top:10px">Calculer</button></div>
+   <div class="kpis"><div class="kpi"><div class="v">${nf0.format(beton)} m³</div><div class="l">béton total</div></div>
+    <div class="kpi"><div class="v">${nf0.format(acier)} kg</div><div class="l">acier total</div></div>
+    <div class="kpi"><div class="v">${nf0.format(v_voiles)} m³</div><div class="l">béton voiles</div></div>
+    <div class="kpi"><div class="v">${nf0.format(v_plancher)} m³</div><div class="l">béton planchers</div></div></div>`;
+  $('#s-go',v).onclick=()=>{$$('[data-sk]',v).forEach(i=>p[i.dataset.sk]=num(i.value));render();};
+}
+
+/* ===== PLANNING directeur ===== */
+function rEtPlanning(v,back){
+  const p=EP.plan;let jcur=0;const base=new Date(p.start||today());
+  const rows=p.phases.map((ph,i)=>{const deb=jcur;const fin=jcur+Math.max(0,Math.floor(num(ph[1])));jcur=fin;
+    const d1=new Date(base);d1.setDate(d1.getDate()+Math.round(deb*7/5));const d2=new Date(base);d2.setDate(d2.getDate()+Math.round(fin*7/5));
+    return {nom:ph[0],duree:ph[1],deb,fin,d1:d1.toISOString().slice(0,10),d2:d2.toISOString().slice(0,10)};});
+  const totJ=jcur;
+  v.innerHTML=`${back}<div class="eb">Planification</div><h1>Planning directeur</h1>
+   ${noteE("Enchaînement séquentiel des phases (chemin critique simplifié). Durées en jours ouvrés, paramétrables. Conversion ≈ 5 j ouvrés/semaine.")}
+   <div class="card no-print"><div class="grid2"><div><label class="f">Date de démarrage</label><input class="i" type="date" id="pl-start" value="${p.start||today()}"></div></div>
+    <table class="t" style="margin-top:8px"><thead><tr><th>Phase</th><th style="text-align:right">Durée (j)</th></tr></thead><tbody>
+    ${p.phases.map((ph,i)=>`<tr><td><input class="i" data-phn="${i}" value="${esc(ph[0])}" style="padding:5px"></td><td style="width:90px"><input class="i" type="number" data-phd="${i}" value="${ph[1]}" style="padding:5px"></td></tr>`).join('')}</tbody></table>
+    <div class="wrap" style="margin-top:8px"><button class="btn sm" id="pl-add">+ Phase</button><button class="btn sm sec" id="pl-go">Recalculer</button></div></div>
+   <div class="card"><h3>Planning (durée totale ${totJ} j ≈ ${nf.format(totJ/5)} semaines)</h3><table class="t"><thead><tr><th>Phase</th><th style="text-align:right">Durée</th><th style="text-align:right">Début</th><th style="text-align:right">Fin</th></tr></thead><tbody>
+   ${rows.map(r=>`<tr><td>${esc(r.nom)}</td><td style="text-align:right">${r.duree} j</td><td style="text-align:right">${frd(r.d1)}</td><td style="text-align:right">${frd(r.d2)}</td></tr>`).join('')}</tbody></table></div>`;
+  $('#pl-start',v).onchange=e=>{p.start=e.target.value;render();};
+  $('#pl-add',v).onclick=()=>{$$('[data-phn]',v).forEach((i,k)=>p.phases[k][0]=i.value);$$('[data-phd]',v).forEach((i,k)=>p.phases[k][1]=num(i.value));p.phases.push(['Nouvelle phase',10]);render();};
+  $('#pl-go',v).onclick=()=>{$$('[data-phn]',v).forEach((i,k)=>p.phases[k][0]=i.value);$$('[data-phd]',v).forEach((i,k)=>p.phases[k][1]=num(i.value));render();};
+}
+
+/* ===== ACHATS & comparatif ===== */
+function rEtAchats(v,back){
+  const a=EP.achats,off=a.offres.map(o=>({nom:o[0],montant:num(o[1])})).filter(o=>o.montant>0).sort((x,y)=>x.montant-y.montant);
+  const mini=off.length?off[0].montant:0;
+  v.innerHTML=`${back}<div class="eb">Achats & logistique</div><h1>Comparatif d'offres</h1>
+   ${noteE("Saisis les offres reçues pour un lot ; PILOTIS classe du moins-disant au plus cher et calcule l'écart.")}
+   <div class="card no-print"><label class="f">Lot / prestation</label><input class="i" id="a-lot" value="${esc(a.lot)}">
+    <table class="t" style="margin-top:8px"><thead><tr><th>Entreprise</th><th style="text-align:right">Montant HT €</th></tr></thead><tbody>
+    ${a.offres.map((o,i)=>`<tr><td><input class="i" data-an="${i}" value="${esc(o[0])}" style="padding:5px"></td><td style="width:130px"><input class="i" type="number" data-am="${i}" value="${o[1]||''}" style="padding:5px"></td></tr>`).join('')}</tbody></table>
+    <div class="wrap" style="margin-top:8px"><button class="btn sm" id="a-add">+ Offre</button><button class="btn sm sec" id="a-go">Comparer</button></div></div>
+   ${off.length?`<div class="card hl"><h3>Classement — lot ${esc(a.lot||'')}</h3><table class="t"><thead><tr><th>Rang</th><th>Entreprise</th><th style="text-align:right">Montant</th><th style="text-align:right">Écart</th></tr></thead><tbody>
+   ${off.map((o,i)=>`<tr><td>${i+1}${i===0?' 🏆':''}</td><td>${esc(o.nom||'—')}</td><td style="text-align:right">${eur0(o.montant)}</td><td style="text-align:right">${i===0?'moins-disant':'+'+nf.format((o.montant-mini)/mini*100)+' %'}</td></tr>`).join('')}</tbody></table></div>`:''}`;
+  $('#a-lot',v).onchange=e=>a.lot=e.target.value;
+  const grab=()=>{a.lot=$('#a-lot',v).value;$$('[data-an]',v).forEach((i,k)=>a.offres[k][0]=i.value);$$('[data-am]',v).forEach((i,k)=>a.offres[k][1]=num(i.value));};
+  $('#a-add',v).onclick=()=>{grab();a.offres.push(['',0]);render();};
+  $('#a-go',v).onclick=()=>{grab();render();};
+}
+
+/* ===== QSE ===== */
+const QSE_RISQUES={occupe:['Co-activité avec habitants : balisage, horaires de bruit encadrés','Cheminements protégés, propreté quotidienne','Coupures réseaux planifiées et annoncées','Poussière : confinement et aspiration'],
+ vide:['Sécurité du site vide : clôture, gardiennage, anti-intrusion','Vérification des accès et des planchers avant intervention'],
+ lourde:['Amiante / plomb : repérage, SS3/SS4, plan de retrait','Étaiements et reprises en sous-œuvre : note de calcul','Démolition sélective : stabilité, tri des déchets'],
+ neuf:['Levage : plan de grue, zones interdites de survol','Travail en hauteur : garde-corps, protections collectives','Fouilles / fondations : blindage, voisinage'],
+ diffus:['Travail isolé : procédure et moyens d\'alerte','Déplacements entre logements : risque routier','Accès locataires : RDV, clés, animaux']};
+function rEtQSE(v,back){
+  const sel=EP._qse||'occupe';
+  v.innerHTML=`${back}<div class="eb">QSE</div><h1>Prévention & sécurité</h1>
+   ${noteE("Listes de <b>référence</b> à adapter à chaque opération. Ne remplace pas le PPSPS, le plan de prévention ni l'analyse de risques validés — à rédiger et viser.")}
+   <div class="card no-print"><label class="f">Typologie</label><select class="i" id="q-typo">${DB.typo.map(t=>`<option value="${t.id}" ${sel===t.id?'selected':''}>${esc(t.nom)}</option>`).join('')}</select></div>
+   <div class="card"><h3>Risques principaux — ${esc((DB.typo.find(t=>t.id===sel)||{}).nom||'')}</h3><ul style="margin:0;padding-left:18px;line-height:1.8">${(QSE_RISQUES[sel]||[]).map(r=>`<li>${esc(r)}</li>`).join('')}</ul></div>
+   <div class="card"><h3>Documents QSE à produire</h3><ul style="margin:0;padding-left:18px;line-height:1.8"><li>PPSPS (plan particulier de sécurité et de protection de la santé)</li><li>Plan de prévention / protocole de sécurité</li><li>PAQ (plan assurance qualité)</li><li>Analyse de risques par poste et par tâche</li><li>Registre de sécurité, accueil sécurité, causeries</li></ul></div>`;
+  $('#q-typo',v).onchange=e=>{EP._qse=e.target.value;render();};
+}
+
+/* ===== JURIDIQUE & FINANCE ===== */
+function rEtJuri(v,back){
+  const j=EP.juri,mens=num(j.marche)/Math.max(1,Math.floor(num(j.mois))),ret=mens*num(j.retenue)/100;
+  v.innerHTML=`${back}<div class="eb">Juridique & finance</div><h1>Trésorerie & situations</h1>
+   ${noteE("Échéancier linéaire simplifié des situations de travaux. La retenue de garantie et les clauses réelles (CCAP, révision, pénalités) doivent être vérifiées au marché.")}
+   <div class="card no-print"><div class="grid3">
+    <div><label class="f">Montant marché HT €</label><input class="i" type="number" data-jk="marche" value="${j.marche}"></div>
+    <div><label class="f">Durée (mois)</label><input class="i" type="number" data-jk="mois" value="${j.mois}"></div>
+    <div><label class="f">Retenue garantie %</label><input class="i" type="number" step="any" data-jk="retenue" value="${j.retenue}"></div></div>
+    <button class="btn block" id="j-go" style="margin-top:10px">Calculer l'échéancier</button></div>
+   <div class="kpis"><div class="kpi"><div class="v">${eur0(mens)}</div><div class="l">situation mensuelle moy.</div></div>
+    <div class="kpi"><div class="v">${eur0(ret)}</div><div class="l">retenue / situation</div></div>
+    <div class="kpi"><div class="v">${eur0(mens-ret)}</div><div class="l">encaissé / mois</div></div>
+    <div class="kpi"><div class="v">${eur0(num(j.marche)*num(j.retenue)/100)}</div><div class="l">retenue totale</div></div></div>
+   <div class="card"><h3>À vérifier au marché (CCAP)</h3><ul style="margin:0;padding-left:18px;line-height:1.8"><li>Pénalités de retard et plafond</li><li>Révision / actualisation des prix</li><li>Assurances : DO, TRC, décennale</li><li>Cautions : retenue de garantie, restitution</li><li>Avenants et travaux supplémentaires</li></ul></div>`;
+  $('#j-go',v).onclick=()=>{$$('[data-jk]',v).forEach(i=>j[i.dataset.jk]=num(i.value));render();};
+}
+
+/* ===== TRANSFERT études → travaux ===== */
+const TRANSFERT_CHK=['Marché et pièces contractuelles','Hypothèses de prix et sous-détails','Budget objectif par lot','Offres sous-traitants retenues','Engagements du mémoire technique','Planning d\'offre','Registre risques / opportunités','Points sensibles et contraintes','Maquette BIM et plans','Checklist adaptée à la typologie'];
+function rEtTransfert(v,back){
+  const t=EP.transfert,marge=num(t.pv)-num(t.objectif),pct=num(t.pv)?marge/num(t.pv)*100:0,done=TRANSFERT_CHK.filter((_,i)=>t.chk[i]).length;
+  v.innerHTML=`${back}<div class="eb">Transfert études → travaux</div><h1>Dossier de transfert</h1>
+   ${noteE("Checklist du dossier de passation études → travaux et comparaison budget objectif / prix de vente (= marge à tenir en exécution).")}
+   <div class="card"><h3>Budget objectif vs prix de vente</h3><div class="grid2">
+    <div><label class="f">Prix de vente HT €</label><input class="i" type="number" id="tr-pv" value="${t.pv}"></div>
+    <div><label class="f">Budget objectif HT €</label><input class="i" type="number" id="tr-ob" value="${t.objectif}"></div></div>
+    <button class="btn block" id="tr-go" style="margin-top:10px">Calculer la marge</button>
+    <div class="kpis" style="margin-top:12px"><div class="kpi"><div class="v" style="color:${marge>=0?'var(--go)':'var(--nogo)'}">${eur0(marge)}</div><div class="l">marge objectif</div></div><div class="kpi"><div class="v">${nf.format(pct)} %</div><div class="l">taux de marge</div></div></div></div>
+   <div class="card"><h3>Checklist (${done}/${TRANSFERT_CHK.length})</h3>${TRANSFERT_CHK.map((c,i)=>`<label class="row" style="padding:5px 0;cursor:pointer"><input type="checkbox" data-trc="${i}" ${t.chk[i]?'checked':''}> <span>${esc(c)}</span></label>`).join('')}</div>`;
+  $('#tr-go',v).onclick=()=>{t.pv=num($('#tr-pv',v).value);t.objectif=num($('#tr-ob',v).value);render();};
+  $$('[data-trc]',v).forEach(c=>c.onchange=()=>{t.chk[+c.dataset.trc]=c.checked;render();});
+}
+
+/* ===== BIM & données ===== */
+function rEtBIM(v,back){
+  v.innerHTML=`${back}<div class="eb">BIM & données</div><h1>Convention & usages BIM</h1>
+   ${noteE("Checklist des usages et livrables BIM selon la typologie. La lecture de maquette IFC et l'extraction automatique de quantités sont prévues dans une version ultérieure.")}
+   <div class="card"><h3>Usages par typologie</h3><table class="t"><tr><td>Neuf / lourde</td><td>Maquette complète, 4D/5D, DOE numérique</td></tr><tr><td>Vide / lourde</td><td>Scan 3D / nuage de points de l'existant</td></tr><tr><td>Occupé</td><td>Maquette des parties communes</td></tr><tr><td>Diffus</td><td>Pas de maquette : base de données logement par logement (module Diffus)</td></tr></table></div>
+   <div class="card"><h3>Convention BIM — points clés</h3><ul style="margin:0;padding-left:18px;line-height:1.8"><li>Niveaux de détail (LOD) par phase</li><li>Format d'échange IFC, nommage</li><li>Détection de clashs (clash detection)</li><li>Extraction de quantités pour métré</li><li>DOE numérique et maquette tel que construit</li></ul></div>`;
+}
+
+/* ===== RÉCEPTION & GPA ===== */
+function rEtReception(v,back){
+  const R=DB.reception;
+  v.innerHTML=`${back}<div class="eb">Réception & GPA</div><h1>Réserves & garantie</h1>
+   ${noteE("Suivi des réserves à la réception et de la garantie de parfait achèvement (GPA = 1 an après réception). Réception par logement (occupé/diffus) ou globale.")}
+   <div class="card no-print"><h3>Ajouter une réserve</h3><div class="grid2"><input class="i" id="r-lot" placeholder="Logement / zone"><input class="i" id="r-txt" placeholder="Réserve"></div>
+    <div class="grid2" style="margin-top:8px"><div><label class="f">Date réception</label><input class="i" type="date" id="r-date" value="${today()}"></div></div>
+    <button class="btn block" id="r-add" style="margin-top:8px">+ Ajouter</button></div>
+   <div class="card"><h3>Réserves (${R.filter(r=>!r.levee).length} ouvertes / ${R.length})</h3>${R.length?`<table class="t"><thead><tr><th>Zone</th><th>Réserve</th><th>GPA jusqu'au</th><th class="no-print"></th></tr></thead><tbody>
+   ${R.map((r,i)=>{const gpa=new Date(r.date||today());gpa.setFullYear(gpa.getFullYear()+1);return `<tr style="${r.levee?'opacity:.5':''}"><td>${esc(r.lot||'')}</td><td>${esc(r.txt||'')} ${r.levee?'<span class="pill p-go">levée</span>':''}</td><td>${frd(gpa.toISOString().slice(0,10))}</td><td class="no-print"><button class="btn sec sm" data-rl="${i}">${r.levee?'Rouvrir':'Lever ✓'}</button> <button class="btn bad sm" data-rd="${i}">✕</button></td></tr>`;}).join('')}</tbody></table>`:'<span class="muted">Aucune réserve.</span>'}</div>`;
+  $('#r-add',v).onclick=()=>{if(!$('#r-txt',v).value.trim())return;R.unshift({lot:$('#r-lot',v).value,txt:$('#r-txt',v).value,date:$('#r-date',v).value,levee:false});save();render();};
+  $$('[data-rl]',v).forEach(b=>b.onclick=()=>{R[+b.dataset.rl].levee=!R[+b.dataset.rl].levee;save();render();});
+  $$('[data-rd]',v).forEach(b=>b.onclick=()=>{R.splice(+b.dataset.rd,1);save();render();});
 }
 
 /* ---------- dialog & toast ---------- */
