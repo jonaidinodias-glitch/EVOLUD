@@ -25,3 +25,5 @@ v6.99 (18/12/2026) : 📄 BONS DE COMMANDE – ORIGINE VTE / VTS (bpuscen.js 1.1
    où en est l'UG (en VTS faite le…, VTS prévue, VTE faite) avec l'explication. Filtre par origine, recherche UG. Dans l'Excel du 📐.
  - Règle : bon édité après la VTS = VTS ; après la VTE (et avant la VTS) = VTE ; sinon « avant VTE » ; sans date = « ? ».
  FICHIERS : bpuscen.js, sw.js (cache evolud-v699). TESTÉ sur page d'essai (fausses données), 0 erreur. PAS TESTÉ sur les vraies données Gamma.
+
+v6.99.1 : date du bon = date d'édition Gamma, sinon étape 6 « Commande validée le » ; UG sans VTS faite = bon issu de la VTE ; « ? » seulement si VTS faite et date du bon inconnue.

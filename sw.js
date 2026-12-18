@@ -1,3 +1,4 @@
+// v6.99.1 : origine des bons – date de l'étape 6 Gamma si date d'édition absente ; sans VTS = bon issu de la VTE + cache evolud-v6991 – fait par Saïd
 // v6.99 : 📄 origine des bons de commande VTE / VTS (bpuscen.js : onglet « Bons VTE / VTS », bandeau sur l'écran Bons de commande, Excel) + cache evolud-v699 – fait par Saïd
 // v6.98 : 📐 Budget par scénario (bpuscen.js : BPU par lot, moyennes par logement, tableau croisé, projection, Excel) + carte : GO / amiante localisée / diag consultable + cache evolud-v698 – fait par Saïd
 // v6.97.2 : plan dynamique allégé (aucun calcul à chaque changement d'écran) + cache evolud-v6972 – fait par Saïd
@@ -5,7 +6,7 @@
 // v6.97 : 🗺️ Plan dynamique (planlive.js, lecture seule) – équipes en intervention à l'instant T + présence d'amiante + alertes zone non diagnostiquée, bouton 🗺️ ou #/plan + cache evolud-v697 – fait par Saïd
 // v6.96 : 🤝 Heures d'insertion (heures.js) – suivi clause sociale BBNE / co-traitants / sous-traitants : objectifs, saisie semaine, tableau de bord, export Excel, sauvegarde .json + cache evolud-v696 – fait par Saïd
 /* Évolud – cache hors ligne · conçu et développé par Saïd OUFQIR */
-const C = 'evolud-v699', IMG = 'evolud-img';
+const C = 'evolud-v6991', IMG = 'evolud-img';
 const FILES = ['./', 'index.html', 'boot.js', 'idx.js', 'data.js.enc', 'lib.js.enc', 'plan.js.enc', 'app.js.enc', 'diags.js.enc', 'charge.js.enc', 'mt.js.enc', 'fin.js.enc', 'opr.js.enc', 'cr.js.enc', 'ajout.js.enc', 'v52.js.enc', 'v53.js.enc', 'v54.js.enc', 'v55.js.enc', 'ops.js.enc', 'pen.js.enc', 'etat.js.enc', 'gam.js.enc', 'pano.js.enc', 'vr.js.enc', 'proteg.js.enc', 'm6.js.enc', 'outils.js.enc', 'v6.js.enc', 'gall.js.enc', 'guide.js', 'scen.js', 'logi.js', 'diagam.js', 'dtu.js', 'cite3d.js', 'realise.js', 'scenreel.js', 'heures.js', 'planlive.js', 'bpuscen.js', 'logistique.html', 'indices.html', 'erbm.html', 'plans.json.enc', 'plans2.json.enc', 'manifest.json', 'icon-192.png', 'icon-512.png'];  // v5.8.0 : fichiers chiffrés
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => Promise.allSettled(FILES.map(f => c.add(f)))).then(() => self.skipWaiting())); });  // v5.31.3 : un fichier manquant ne bloque plus l'installation
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C && k !== IMG).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

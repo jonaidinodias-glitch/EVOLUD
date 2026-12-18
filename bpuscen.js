@@ -60,9 +60,12 @@
     var j0 = new Date().toISOString().slice(0, 10), out = [];
     Object.keys(G).forEach(function (ug) {
       var g = G[ug]; if (!g || !g.bdc || annule(g)) return; var c = C[ug] || {};
-      var dB = String(g.bdc.ded || '').slice(0, 10), vte = String(c.vte || '').slice(0, 10), vts = String(c.vts || (g.vts || []).filter(Boolean).sort()[0] || '').slice(0, 10);
+      // date du bon : date d'édition lue dans Gamma, sinon étape 6 du dossier « Commande validée le … »
+      var et6 = ((g.dos || {}).et || []).filter(function (x) { return x && x[0] === 6 && x[3]; })[0];
+      var dB = isoD(g.bdc.ded) || isoD(et6 && et6[3]), vte = String(c.vte || '').slice(0, 10), vts = String(c.vts || (g.vts || []).filter(Boolean).sort()[0] || '').slice(0, 10);
       var vtsFaite = vts && vts <= j0, org, why;
-      if (!dB) { org = '?'; why = 'date du bon inconnue dans Gamma'; }
+      if (!dB && !vtsFaite) { org = 'VTE'; why = 'seule la VTE est faite' + (vte ? ' (le ' + fr(vte) + ')' : '') + ' : le bon vient de la VTE'; }
+      else if (!dB) { org = '?'; why = 'VTS faite le ' + fr(vts) + ' mais date du bon inconnue dans Gamma (relancer le bouton Gamma → Évolud)'; }
       else if (vts && dB >= vts) { org = 'VTS'; why = 'bon édité le ' + fr(dB) + ', après la VTS du ' + fr(vts); }
       else if (vte && dB >= vte) { org = 'VTE'; why = 'bon édité le ' + fr(dB) + ', après la VTE du ' + fr(vte) + (vts ? ' et avant la VTS du ' + fr(vts) : ''); }
       else { org = 'avant VTE'; why = 'bon édité le ' + fr(dB) + (vte ? ', avant la VTE du ' + fr(vte) : ', pas de date de VTE'); }
@@ -72,6 +75,7 @@
     return out.sort(function (a, b) { return (b.dB || '').localeCompare(a.dB || ''); });
   }
   var fr = function (d) { return d ? d.split('-').reverse().join('/') : ''; };
+  function isoD(v) { var t = String(v || '').trim(), m; if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t))) return m[1] + '-' + m[2] + '-' + m[3]; if ((m = /(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})/.exec(t))) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2); return ''; }
 
   /* projection mémorisée sur l'appareil */
   var P = (function () { try { return JSON.parse(localStorage.getItem(KP) || '{}') || {}; } catch (e) { return {}; } })();
