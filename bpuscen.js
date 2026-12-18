@@ -145,8 +145,9 @@
     D = D || calcul(); var j = new Date().toISOString().slice(0, 10), R = [['Évolud – Budget par scénario (BPU par lot) – ' + j + ' – fait par Saïd'], ['Scénario 99 supprimé : ses logements sont reclassés dans les 14 scénarios d\'après leurs lignes (logique Scénarios réels).'], []];
     R.push(['DÉTAIL PAR SCÉNARIO'], ['Scénario', 'Nb logements', 'Montant moyen / logt', 'Lot', 'Ligne BPU', 'Unité', 'Qté moyenne / logt', '% logements', 'PU moyen', '€ moyen / logt', 'Qté totale', '€ total']);
     D.scs.forEach(function (s) { s.L.forEach(function (l) { R.push([s.sc, s.N, s.moy, l.lot, l.a, l.u, l.qMoy, l.freq * 100, l.pu, l.eMoy, l.qTot, l.eTot]); }); });
-    R.push([], ['DÉTAIL PAR UG (lignes de chaque bon de commande)'], ['UG', 'Scénario retenu', 'Scénario Gamma', 'Reclassé (ex-99)', 'Lot', 'Code BPU', 'Ligne BPU', 'Unité', 'Quantité', 'Montant HT']);
-    D.U.forEach(function (u) { u.L.forEach(function (l) { R.push([u.ug, u.sc, u.scG, u.rec ? 'oui' : '', l.lot, l.code, l.a, l.u, l.q, l.e]); }); });
+    R.push([], ['DÉTAIL PAR UG (lignes de chaque bon de commande)'], ['UG', 'Logement (adresse)', 'Commune', 'Scénario retenu', 'Scénario Gamma', 'Reclassé (ex-99)', 'Lot', 'Code BPU', 'Ligne BPU', 'Unité', 'Quantité', 'Montant HT']);
+    var AD = {}; try { (window.EvoludCarte && EvoludCarte.donnees() || []).forEach(function (o) { AD[String(o.ug)] = o; }); } catch (e) { }
+    D.U.forEach(function (u) { var o = AD[u.ug] || {}, g = (window.GAMMA || {})[u.ug] || {}; u.L.forEach(function (l) { R.push([u.ug, o.a || g.adr || '', o.v || '', u.sc, u.scG, u.rec ? 'oui' : '', l.lot, l.code, l.a, l.u, l.q, l.e]); }); });
     R.push([], ['TABLEAU CROISÉ – quantité moyenne par logement'], ['Lot', 'Ligne BPU', 'Unité'].concat(D.scs.map(function (s) { return 'Scénario ' + s.sc + ' (' + s.N + ')'; })));
     var M = D.scs.map(function (s) { var o = {}; s.L.forEach(function (l) { o[l.k] = l.qMoy; }); return o; });
     Object.keys(D.K).sort().forEach(function (k) { var d = D.K[k]; R.push([d.lot, d.a, d.u].concat(M.map(function (m) { return m[k] || 0; }))); });
