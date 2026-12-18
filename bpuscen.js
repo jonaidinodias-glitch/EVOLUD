@@ -23,12 +23,20 @@
   var q2 = function (n) { return (isFinite(n) ? n : 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 }); };
   var scN = function (v) { var m = /\d+/.exec(String(v == null ? '' : v)); return m ? +m[0] : 0; };
 
-  /* lignes du bon de commande d'un logement : { lot, a (désignation), u, q, e } */
+  /* lignes du bon de commande d'un logement : { lot, code, a (désignation), u, q, e }
+     ligne Gamma = [article « code - désignation », PU, unité, qté, total HT, code, cotraitant, TVA, lot, CEE]
+     (les titres de section du bon sont les descriptions de la VTE : ils ne servent PAS de lot) */
+  var cotr = function (a) { a = nrm(a); return /insufflation|soufflage|flocons/.test(a) ? 'ISOWECK' : /vmc|ventilation|entrees? d.air|extracteur|bouche/.test(a) ? 'GDS' : 'BBNE'; };
+  function ligne(r) {
+    var art = String(r[0]), m = /^\s*([A-Z0-9][A-Z0-9._\/-]{1,15})\s+[-–]\s+(.+)$/i.exec(art);
+    var code = String(r[5] || (m ? m[1] : '')).trim(), des = m ? m[2] : art;
+    var lot = String(r[8] || '').trim(); lot = lot ? (/^lot/i.test(lot) ? lot : 'Lot ' + lot) : (String(r[6] || '').trim().toUpperCase() || cotr(des));
+    return { lot: lot, code: code, a: des.trim(), u: String(r[2] || ''), q: num(r[3]), e: num(r[4]) };
+  }
   function lignes(g) {
     var B = g && g.bdc, out = []; if (!B) return out;
-    if ((B.sec || []).some(function (s) { return (s && s[3] || []).length; })) {
-      (B.sec || []).forEach(function (s) { (s[3] || []).forEach(function (r) { if (r && r[0]) out.push({ lot: String((s[0] || '') + ' ' + (s[2] || '')).trim() || '—', a: String(r[0]), u: String(r[2] || ''), q: num(r[3]), e: num(r[4]) }); }); });
-    } else (B.l || []).forEach(function (r) { if (r && r[0]) out.push({ lot: '—', a: String(r[0]), u: String(r[2] || ''), q: num(r[3]), e: num(r[4]) }); });
+    (B.l || []).forEach(function (r) { if (r && r[0]) out.push(ligne(r)); });
+    (B.sec || []).forEach(function (s) { (s && s[3] || []).forEach(function (r) { if (r && r[0]) out.push(ligne(r)); }); });
     return out;
   }
   var annule = function (g) { return g && g.ph && g.ph.length && g.ph.every(function (p) { return /annul/i.test(p && p[0] || ''); }); };
@@ -40,7 +48,7 @@
       var g = G[ug]; if (!g || annule(g)) return; var L = lignes(g); if (!L.length) return;
       var sc = scN(g.sc) || 0, s = S[sc] = S[sc] || { sc: sc, ugs: [], tot: [], L: {} }, tot = 0, vu = {};
       L.forEach(function (l) {
-        var k = nrm(l.lot) + '|' + nrm(l.a) + '|' + nrm(l.u); K[k] = K[k] || { lot: l.lot, a: l.a, u: l.u };
+        var k = l.code ? 'c|' + nrm(l.code) : nrm(l.lot) + '|' + nrm(l.a) + '|' + nrm(l.u); K[k] = K[k] || { lot: l.lot, a: (l.code ? l.code + ' – ' : '') + l.a, u: l.u };
         var x = s.L[k] = s.L[k] || { k: k, q: 0, e: 0, n: 0 }; x.q += l.q; x.e += l.e; if (!vu[k]) { vu[k] = 1; x.n++; } tot += l.e;
       });
       s.ugs.push(ug); s.tot.push(tot);
