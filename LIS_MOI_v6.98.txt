@@ -29,3 +29,5 @@ v6.99 (18/12/2026) : 📄 BONS DE COMMANDE – ORIGINE VTE / VTS (bpuscen.js 1.1
 v6.99.1 : date du bon = date d'édition Gamma, sinon étape 6 « Commande validée le » ; UG sans VTS faite = bon issu de la VTE ; « ? » seulement si VTS faite et date du bon inconnue.
 
 v6.99.2 : budget – lot = colonne LOT du bon Gamma (sinon entreprise BBNE / GDS / ISOWECK), ligne regroupée par CODE BPU ; les titres de section (textes de la VTE) ne servent plus de lot (cause des « 0 % »).
+
+v6.99.3 : règle de Saïd – pas de VTS faite = bon issu de la VTE ; VTS faite = bon issu de la VTS.
