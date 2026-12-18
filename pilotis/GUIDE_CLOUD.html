@@ -1,0 +1,67 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PILOTIS — Activer le Cloud entreprise (Supabase)</title>
+<style>
+:root{--nav:#0a0f1e;--gold:#b8860b;--ink:#1d2433;--mut:#5b6472;--line:#e4e8ef;--tint:#f6f8fc}
+body{font:15px/1.65 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ink);max-width:820px;margin:0 auto;padding:26px}
+header{background:var(--nav);color:#fff;border-radius:16px;padding:24px 26px;margin-bottom:22px}
+header .b{color:#c9a24b;font-weight:800;letter-spacing:4px;font-size:13px}
+header h1{margin:6px 0 2px;font-size:26px}
+header p{margin:0;opacity:.8;font-size:14px}
+h2{color:var(--nav);border-bottom:2px solid var(--gold);padding-bottom:6px;margin-top:30px;font-size:19px}
+.step{background:var(--tint);border-left:3px solid var(--gold);border-radius:8px;padding:12px 16px;margin:12px 0}
+.step b{color:var(--nav)}
+code,pre{background:#0d1526;color:#e8eef7;border-radius:8px}
+code{padding:1px 6px;font-size:13px}
+pre{padding:14px;overflow:auto;font-size:13px;line-height:1.5}
+.note{background:#fff8e8;border:1px solid #f0dca6;border-radius:8px;padding:10px 14px;font-size:14px;margin:12px 0}
+footer{margin-top:36px;border-top:1px solid var(--line);padding-top:12px;color:var(--mut);font-size:12px;text-align:center}
+button.print{background:var(--nav);color:#c9a24b;border:0;border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer;float:right}
+@media print{button.print{display:none}}
+</style></head><body>
+<button class="print" onclick="window.print()">🖨️ Imprimer / PDF</button>
+<header><div class="b">● PILOTIS</div><h1>Activer le Cloud entreprise</h1>
+<p>Partager les mêmes données entre tous les collègues — avec Supabase (gratuit, hébergé en Europe). Conçu et développé par Saïd Oufqir.</p></header>
+
+<div class="note">À quoi ça sert : aujourd'hui, chaque appareil garde ses données en local. Le Cloud permet à <b>toute ton entreprise</b> (plusieurs personnes, plusieurs téléphones/PC) de travailler sur <b>les mêmes dossiers, devis et chantiers</b>. C'est l'étape indispensable pour vendre l'outil en abonnement aux entreprises, y compris les grands groupes.</div>
+
+<h2>Étape 1 — Créer un compte Supabase (gratuit)</h2>
+<div class="step"><b>1.</b> Va sur <b>supabase.com</b> et clique <b>« Start your project »</b>.</div>
+<div class="step"><b>2.</b> Crée ton compte (avec ton e-mail ou ton compte GitHub).</div>
+
+<h2>Étape 2 — Créer le projet</h2>
+<div class="step"><b>3.</b> Clique <b>« New project »</b>.</div>
+<div class="step"><b>4.</b> Donne un nom (ex. <code>pilotis</code>), choisis un <b>mot de passe</b> de base de données (note-le), et surtout la <b>Region : West EU (Ireland)</b> ou <b>Central EU (Frankfurt)</b> — pour rester en Europe (RGPD).</div>
+<div class="step"><b>5.</b> Clique <b>« Create new project »</b> et attends ~1 minute que le projet se crée.</div>
+
+<h2>Étape 3 — Créer la table de données</h2>
+<div class="step"><b>6.</b> Dans le menu de gauche, ouvre <b>« SQL Editor »</b>, puis <b>« New query »</b>.</div>
+<div class="step"><b>7.</b> Colle ce code <b>exactement</b>, puis clique <b>« Run »</b> :</div>
+<pre>create table pilotis_data (
+  company text primary key,
+  data jsonb,
+  updated_at timestamptz default now()
+);
+
+alter table pilotis_data enable row level security;
+
+create policy "acces_entreprise"
+  on pilotis_data for all
+  to anon
+  using (true)
+  with check (true);</pre>
+
+<h2>Étape 4 — Récupérer tes 2 clés</h2>
+<div class="step"><b>8.</b> Menu de gauche → <b>« Project Settings »</b> (la roue dentée) → <b>« API »</b>.</div>
+<div class="step"><b>9.</b> Note deux choses :<br>• <b>Project URL</b> (ex. <code>https://abcd1234.supabase.co</code>)<br>• <b>anon public</b> (une longue clé qui commence par <code>eyJ...</code>)</div>
+
+<h2>Étape 5 — Brancher PILOTIS</h2>
+<div class="step"><b>10.</b> Dans PILOTIS → onglet <b>⚙️ Réglages</b> → section <b>☁️ Cloud entreprise</b>.</div>
+<div class="step"><b>11.</b> Colle l'<b>URL</b>, la <b>clé anon</b>, et choisis un <b>code entreprise</b> (ex. <code>MONENTREPRISE-2026</code>) — <b>le même code pour tous tes collègues</b>.</div>
+<div class="step"><b>12.</b> Coche <b>« Synchroniser automatiquement »</b>, puis <b>Enregistrer</b>, puis <b>⬆️ Envoyer au cloud</b>.</div>
+<div class="step"><b>13.</b> Sur le téléphone/PC d'un collègue : même URL, même clé, <b>même code entreprise</b>, puis <b>⬇️ Récupérer du cloud</b>. Vous partagez désormais les mêmes données.</div>
+
+<h2>Pour aller vers les grands groupes (étape suivante)</h2>
+<div class="note">Cette version 1 partage les données par <b>code entreprise</b> : simple et efficace pour une TPE/PME ou une agence. Pour les <b>majors</b> (Bouygues, Vinci…), l'étape suivante ajoute : comptes <b>sécurisés par utilisateur</b> (connexion Supabase Auth), <b>cloisonnement</b> strict des données par entreprise (Row Level Security par compte), <b>SSO</b>, journal d'audit et hébergement dédié Europe. Dis-le-moi et je prépare cette version renforcée.</div>
+
+<footer>PILOTIS — Guide Cloud entreprise · Conçu et développé par Saïd Oufqir</footer>
+</body></html>
